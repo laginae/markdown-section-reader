@@ -2,6 +2,7 @@
 
 const MAX_READING_POSITIONS = 100;
 const MAX_ANCHOR_LENGTH = 180;
+const { normalizeAudioCheckpoint } = require('./audio-checkpoint');
 
 function normalizeAnchorText(text) {
   return String(text || '')
@@ -37,6 +38,7 @@ function normalizeReadingPosition(value, filePath = '') {
     kind,
     pageNumber,
     updatedAt: Math.max(0, Math.floor(Number(value.updatedAt) || Date.now())),
+    ...(normalizeAudioCheckpoint(value.cachedAudio) ? { cachedAudio: normalizeAudioCheckpoint(value.cachedAudio) } : {}),
   };
 }
 

@@ -1,5 +1,6 @@
 'use strict';
 const { estimateTextSeconds } = require('./playback-estimate');
+const { transitionLimit } = require('./adaptive-audio');
 
 const MAX_FUTURE_PARTS = 3;
 const MAX_FUTURE_CHARS = 900;
@@ -55,6 +56,16 @@ function planListeningBuffer({ session, adjacent, parts, playbackRate = 1, synth
     if (i > 0 && coverage >= target) break;
     cursor = adjacent(session, cursor.index, cursor.part, 1);
     if (!cursor) break;
+    // Only the first part of a not-yet-planned segment may change. Keep the
+    // rest of its sentence groups, active requests and cache keys intact.
+    if (cursor.part === 0 && cursor.index > session.prefetchBaseIndex
+      && !session.plannedAudioParts?.has(cursor.index) && !session.bridgeLimits?.[cursor.index]) {
+      const limit = transitionLimit(session.preparationCosts, rate, coverage);
+      if (limit && session.chunks[cursor.index].length > limit) {
+        (session.bridgeLimits ||= {})[cursor.index] = limit;
+        if (session.audioParts) delete session.audioParts[cursor.index];
+      }
+    }
     const text = parts(session, cursor.index)[cursor.part] || '';
     const speech = session.audioSpeechParts?.[cursor.index]?.[cursor.part] || text;
     if (chars + speech.length > MAX_FUTURE_CHARS) break;

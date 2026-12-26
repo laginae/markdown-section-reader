@@ -3,7 +3,9 @@ const vscode = require('vscode');
 const path = require('node:path');
 const { randomBytes } = require('node:crypto');
 const { parseMarkdown, sectionAt } = require('./markdown.cjs');
-const { makeReadingPlan, normalizeReadingSettings, academicPreview } = require('./speech-plan.cjs');
+const { Practice } = require('../vendor/core/src/practice');
+const quickActions=['off','previous','next','replay','locate','skipGap','exitPractice'];
+const { planSelection, makeReadingPlan, normalizeReadingSettings, academicPreview } = require('./speech-plan.cjs');
 const { AudioPreparation, AudioCache } = require('./audio-preparation.cjs');
 const { synthesize, listSystemVoices, importObsidianSecret, readObsidianSpeechPreferences } = require('./speech.cjs');
 const { buildPreview } = require('./preview.cjs');
@@ -14,6 +16,7 @@ const { resolveReadingPosition } = require('./reading-position.cjs');
 function activate(context) {
   let view, panel, ready = false, doc, parsed, selected, session, serial = 0, revision = 0;
   let state = 'idle', detail = '打开 Markdown 文档开始使用。', voiceCache, voiceRequest;
+  let nextPractice;
   let controlsCollapsed = context.globalState.get('controlsCollapsed', false);
   let readingPreview, previewDoc, previewReady = false;
   let previewFeedback = {};
@@ -44,8 +47,15 @@ function activate(context) {
   const post = m => view?.webview.postMessage(m);
   const postPlayback = m => session?.surface === 'preview' ? readingPreview?.webview.postMessage(m) : post(m);
   function snapshot() {
-    return { state, detail, revision, selected: selected?.id, engine: config().get('engine'), controlsCollapsed,
-      preferences: { ...readSettings(), speechTerms: undefined, doubleClickRead: config().get('doubleClickRead', true), floatingButton: config().get('floatingButton', true), showHeadingLevels: config().get('showHeadingLevels', false) },
+    const p=session && !session.abort.signal.aborted && session.practice;
+    return { state, detail, revision,
+      nextPractice, practice:p && p.mode!=='off' ? {mode:p.mode,pass:p.mode==='selection'?p.selectionPass:p.pass,
+        waiting:p.waiting,canPrevious:session.index>0 && session.preparation.pool.state(String(session.index-1))==='ready'} : null,
+      selected: selected?.id, engine: config().get('engine'), controlsCollapsed,
+      preferences: { ...readSettings(), quickActions:[1,2,3].map(i=>{
+        const id=config().get('floatingAction'+i,'off');
+        return quickActions.includes(id)?id:'off';
+      }), speechTerms: undefined, doubleClickRead: config().get('doubleClickRead', true), floatingButton: config().get('floatingButton', true), showHeadingLevels: config().get('showHeadingLevels', false) },
       preview: { open: !!readingPreview, ready: previewReady, visible: !!readingPreview?.visible,
         selection: previewSelection?.reference, chatBusy, lastChatReference, copyBusy, lastCopiedReference, ...previewFeedback },
       file: doc ? path.basename(doc.fileName) : '', headings: parsed?.headings || [], ready, surface: panel ? 'editor' : 'sidebar',
@@ -91,6 +101,7 @@ function activate(context) {
     const next = editor.document.languageId === 'markdown' ? editor.document : undefined;
     if (next === doc) return;
     if (session || state === 'loading') stop('已切换文档，朗读已停止。');
+    nextPractice=undefined;
     doc = next; parsed = doc ? parseMarkdown(doc.getText()) : undefined;
     selected = doc ? sectionAt(parsed, doc.offsetAt(editor.selection.active)) : undefined;
     revision++; detail = doc ? '点击标题跳转，选择章节后朗读。' : '打开 Markdown 文档开始使用。'; update();
@@ -298,6 +309,7 @@ function activate(context) {
             if (m.action === 'pause' && state === 'ready' && session.surface !== 'preview') {
               post({ type: 'stop' }); session.surface = 'preview'; session.paused = false; void prepareNext(session);
             } else if (['pause', 'stop', 'seekBackward', 'seekForward'].includes(m.action)) await commands[m.action]();
+            else if (quickActions.includes(m.action) && snapshot().preferences.quickActions.includes(m.action)) practiceControl(m.action);
           }
           update(); return;
         }
@@ -356,15 +368,19 @@ function activate(context) {
       s.abort.abort(); state = 'complete'; detail = '所选范围朗读完成。'; clearHighlight(); event('complete', { id: s.id, total: s.queue.length }); update(); return;
     }
     const index = s.index, generation = ++s.generation;
+    if (s.practice.cacheOnly && s.preparation.pool.state(String(index))!=='ready') {
+      stop('选区缓存已清理，已停止循环，未重新合成。'); return;
+    }
+    s.currentAudio=undefined;
     s.token = undefined; s.audioSent = false; s.pendingAudio = undefined; s.time = 0; s.duration = 0;
     clearTimeout(s.startTimer);
     state = s.paused ? 'paused' : 'loading'; detail = s.paused ? '已暂停。' : `正在准备第 ${s.queue[index].segment + 1} / ${s.segmentCount} 段…`; clearHighlight(); update();
     try {
       const pending = s.preparation.get(index);
-      s.preparation.prefetch(index);
+      if (s.practice.mode==='off' && !s.practice.cacheOnly) s.preparation.prefetch(index);
       const result = await pending;
       if (session !== s || s.abort.signal.aborted || generation !== s.generation) return;
-      s.duration = result.duration; s.pendingAudio = result;
+      s.duration = result.duration; s.pendingAudio = result; s.currentAudio = result;
       if (!s.paused) playPrepared(s);
     } catch (error) { if (session === s && !s.abort.signal.aborted && generation === s.generation) fail(error.message); }
   }
@@ -383,18 +399,92 @@ function activate(context) {
     if (state === 'ready') { s.paused = false; postPlayback({ type: 'resume' }); return; }
     s.paused = !s.paused; s.preparation.pause(s.paused);
     clearTimeout(s.startTimer); s.preparation.timings.suspend();
+    if (s.practice.waiting) {
+      s.practice.pause(s.paused);state=s.paused?'paused':'playing';
+      detail=s.paused?'已暂停跟读':'跟读间隔';update();return;
+    }
     if (s.paused) { postPlayback({ type: 'pause' }); state = 'paused'; detail = '已暂停'; update(); }
+    else if (s.deferred) {s.deferred=false;void prepareNext(s);return;}
     else if (s.pendingAudio) playPrepared(s);
     else if (s.audioSent) { postPlayback({ type: 'resume' }); }
     else { state = 'loading'; detail = '正在准备音频…'; update(); }
-    if (!s.paused) s.preparation.prefetch(s.index, s.time, s.duration);
+    if (!s.paused && s.practice.mode==='off' && !s.practice.cacheOnly) s.preparation.prefetch(s.index, s.time, s.duration);
   }
   function movePart(delta) {
     const s = session;
     if (!s || s.abort.signal.aborted) return;
     const index = Math.max(0, Math.min(s.queue.length - 1, s.index + delta));
     if (index === s.index) return;
-    postPlayback({ type: 'stop' }); s.index = index; s.preparation.select(index); s.preparation.timings.begin('jumpAudio'); void prepareNext(s);
+    if ((s.practice.mode!=='off' && delta<0 || s.practice.cacheOnly) && s.preparation.pool.state(String(index))!=='ready') {
+      detail='没有保留该段音频，未重新合成。';update();return;
+    }
+    s.practice.interrupt();s.practice.pass=1;
+    postPlayback({ type: 'stop' }); s.index=index; s.preparation.select(index); s.preparation.timings.begin('jumpAudio');
+    if (s.paused && s.practice.mode!=='off' && s.preparation.pool.state(String(index))!=='ready') {
+      clearTimeout(s.startTimer); s.generation++; s.deferred=true;
+      s.token=s.currentAudio=s.pendingAudio=undefined; s.audioSent=false;clearHighlight();update();return;
+    }
+    s.deferred=false;void prepareNext(s);
+  }
+  function practiceControl(action) {
+    const s=session;
+    if (!s || s.abort.signal.aborted) return;
+    if (action==='previous' || action==='next') return movePart(action==='previous'?-1:1);
+    if (action==='skipGap') s.practice.skipGap();
+    if (action==='exitPractice') { s.practice.configure({mode:'off'});detail='已退出跟读'; }
+    if (action==='locate') {
+      const item=s.queue[s.index];
+      if (item && previewDoc===s.document) readingPreview?.webview.postMessage({type:'highlight',version:s.version,ranges:item.ranges,range:item.ranges[0],follow:true});
+      if (item) for(const ed of vscode.window.visibleTextEditors) if(ed.document===s.document)
+        ed.revealRange(new vscode.Range(s.document.positionAt(item.from),s.document.positionAt(item.to)),vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+    }
+    if (action==='replay' && s.currentAudio) {
+      s.practice.interrupt();s.practice.pass=1;
+      clearTimeout(s.startTimer);s.generation++;s.token=undefined;
+      postPlayback({type:'stop'});s.audioSent=false;s.pendingAudio=s.currentAudio;
+      if (!s.paused) playPrepared(s);
+    }
+    update();
+  }
+  async function finishUnit(s) {
+    const generation=s.generation, p=s.practice;
+    const current=()=>session===s && generation===s.generation && !s.abort.signal.aborted;
+    const changed=()=>{
+      if(s.paused)p.pause(true);
+      detail=s.paused?'已暂停跟读':'跟读间隔'; update();
+    };
+    if (p.sentences && p.pass<p.count) {
+      const gap=p.wait(p.gapMs(s.duration*1000/s.settings.speed));
+      changed();
+      const repeat=await gap;
+      if(!current())return;
+      if(repeat && p.sentences) {
+        p.pass++;s.generation++;s.pendingAudio=s.currentAudio;
+        if(!s.paused)playPrepared(s);
+        return;
+      }
+    }
+    p.pass=1;
+    if(p.mode==='selection') {
+      p.selectionMs+=s.duration*1000/s.settings.speed;
+      if(s.index===s.queue.length-1) {
+        let missing=false;
+        const again=await p.repeatSelection(()=>s.queue.every((_,i)=>s.preparation.pool.state(String(i))==='ready'),
+          ()=>{missing=true;},changed);
+        if(!current())return;
+        if(missing){stop('选区音频未完整保留，已停止循环，未重新合成。');return;}
+        if(again)s.index=-1;
+      }
+    }
+    s.preparation.timings.ended();s.index++;
+    if(s.paused && s.index<s.queue.length) {s.deferred=true;state='paused';detail='已暂停';update();return;}
+    void prepareNext(s);
+  }
+  function editorSelection() {
+    const active=vscode.window.activeTextEditor;
+    if (active?.document===doc) return active;
+    const candidates=vscode.window.visibleTextEditors.filter(ed=>ed.document===doc);
+    return candidates.length===1?candidates[0]:undefined;
   }
   function fail(message) {
     session?.abort.abort(); clearTimeout(session?.startTimer); postPlayback({ type: 'stop' });
@@ -404,6 +494,12 @@ function activate(context) {
     const started = now();
     const h = position && parsed ? { ...sectionAt(parsed, position.from), from: position.from, to: parsed.length } : findSection(id), source = doc;
     if (!h || !source || !parsed) return;
+    const practice=new Practice(nextPractice,mode==='selection');
+    if (nextPractice?.mode==='selection' && mode!=='selection') {
+      detail='循环选区请使用“只读选区”。';update();return;
+    }
+    const selectedPlan=mode==='selection'?planSelection(doc,editorSelection(),{...readSettings(overrides),practice}):null;
+    nextPractice=undefined;
     const sourceParsed = parsed, sourceVersion = source.version;
     stop('正在准备朗读…');
     const attempt = serial;
@@ -414,7 +510,7 @@ function activate(context) {
       else if (!readingPreview || !previewReady || previewDoc !== source) throw new Error('朗读预览尚未就绪，请重新打开。');
       if (!current()) return;
       const planningStarted = now();
-      const plan = makeReadingPlan(sourceParsed, h, mode, readSettings(overrides), position);
+      const plan = selectedPlan || makeReadingPlan(sourceParsed,h,mode,{...readSettings(overrides),practice},position);
       const preparationMilliseconds = now() - planningStarted;
       const { settings, queue, segmentCount } = plan;
       if (!queue.length) { state = 'idle'; detail = position ? '该位置之后没有可朗读的正文。' : '所选章节没有可朗读的正文。'; update(); return; }
@@ -431,9 +527,13 @@ function activate(context) {
       const liveSettings = readSettings(overrides);
       settings.speed = liveSettings.speed; settings.volume = liveSettings.volume;
       selected = position ? sectionAt(sourceParsed, h.from) : h;
-      session = { id: attempt, index: 0, queue, settings, key, segmentCount, surface, generation: 0, paused: false, abort: new AbortController(), document: source,
-        version: source.version, mode, from: h.from, to: mode === 'from' ? source.getText().length : h.to };
+      session = { id: attempt, index: 0, practice, queue, settings, key, segmentCount, surface, generation: 0, paused: false, abort: new AbortController(), document: source,
+        version: source.version, mode, from: selectedPlan?.from ?? h.from, to: selectedPlan?.to ?? (mode === 'from' ? source.getText().length : h.to) };
       const s = session;
+      s.abort.signal.addEventListener('abort',()=>{
+        practice.interrupt();
+        s.currentAudio=s.pendingAudio=undefined;
+      },{once:true});
       s.preparation = new AudioPreparation({ queue, settings, key, signal: s.abort.signal, synthesize, cache: audioCache,
         onPrepared: ({ index, result, cached, milliseconds }) => {
           if (session === s) event('synthesized', { id: s.id, index, engine: settings.engine, duration: result.duration, bytes: result.audio.length, cached, milliseconds });
@@ -446,7 +546,7 @@ function activate(context) {
   }
   function onAudioMessage(m) {
     const s = session;
-    if (!s || m.token !== s.token || s.abort.signal.aborted) return;
+    if (!s || !s.token || m.token !== s.token || s.abort.signal.aborted) return;
     if (m.type === 'playing' && ['loading', 'ready', 'paused'].includes(state)) {
       clearTimeout(s.startTimer);
       if (s.paused) { postPlayback({ type: 'pause' }); return; }
@@ -456,16 +556,18 @@ function activate(context) {
       }
       state = 'playing'; detail = `正在朗读第 ${s.queue[s.index].segment + 1} / ${s.segmentCount} 段`;
       mark(); event('playing', { id: s.id, index: s.index, from: s.queue[s.index].from, to: s.queue[s.index].to }); update();
-      s.preparation.prefetch(s.index, s.time, s.duration);
+      if (s.practice.mode==='off' && !s.practice.cacheOnly) s.preparation.prefetch(s.index, s.time, s.duration);
     } else if (m.type === 'paused' && s.paused) {
       if (Number.isFinite(m.time) && m.time >= 0 && m.time <= s.duration + 1) s.time = m.time;
       state = 'paused'; detail = '已暂停'; event('paused'); mark(); update();
     }
     else if (m.type === 'time' && Number.isFinite(m.time) && m.time >= 0 && m.time <= s.duration + 1) {
-      s.time = m.time; if (state === 'playing') s.preparation.prefetch(s.index, s.time, s.duration);
+      s.time = m.time; if (state === 'playing' && s.practice.mode==='off' && !s.practice.cacheOnly) s.preparation.prefetch(s.index, s.time, s.duration);
     }
     else if (m.type === 'ended' && ['playing', 'paused'].includes(state)) {
-      s.preparation.timings.ended(); event('ended', { id: s.id, index: s.index, time: m.time }); s.token = undefined; s.index++; void prepareNext(s);
+      event('ended', { id: s.id, index: s.index, time: m.time });
+      s.token=undefined;s.audioSent=false;
+      void finishUnit(s);
     } else if (m.type === 'audioBlocked') {
       s.awaitingUserPlayback = true; s.preparation.timings.suspend();
       clearTimeout(s.startTimer); state = 'ready'; detail = '语音已准备好，点击“播放”开始。'; event('awaitingUserPlayback'); update();
@@ -540,6 +642,13 @@ function activate(context) {
       <div class="toolbar"><button id="read">只读本节</button><button id="from">从本节开始</button></div>
       <div class="toolbar"><button id="pause" disabled>暂停</button><button id="stop" disabled>停止</button><button id="setup" title="从 Obsidian 导入 MiMo 密钥">导入 MiMo</button></div>
       <div class="toolbar"><button id="previous" title="上一音频片段">上一段</button><button id="backward" title="后退五秒">−5 秒</button><button id="forward" title="前进五秒">+5 秒</button><button id="next" title="下一音频片段">下一段</button></div>
+      <div id="practice-live" class="toolbar" hidden><span id="practice-count"></span><button id="practice-skip">跳过间隔</button><button id="practice-exit">退出跟读</button></div>
+      <details id="practice-tools"><summary>跟读与朗读文本</summary>
+      <label>下次朗读<select id="practice-mode"><option value="off">不跟读</option><option value="loop">循环本句</option><option value="2">每句 2 遍</option><option value="3">每句 3 遍</option><option value="5">每句 5 遍</option><option value="selection">循环编辑器选区</option></select></label>
+      <label>跟读间隔<select id="practice-gap"><option value="0">无</option><option value="1" selected>1 秒</option><option value="2">2 秒</option><option value="3">3 秒</option><option value="match">与朗读时长相同</option></select></label>
+      <div class="toolbar"><button id="read-selection">只读选区</button><button id="text-section">预览本节</button><button id="text-selection">预览选区</button></div>
+      <pre id="spoken-preview" aria-label="本机朗读文本预览" hidden></pre>
+      <div class="practice-note">仅本次，长句可分小段。逐句准备可能增加首次请求，重播复用已有音频。选区来自 Markdown 原文编辑器。</div></details>
       <details id="preferences"><summary>朗读设置</summary>
       <label>倍速<select id="speed"><option value="0.75">0.75×</option><option value="1">1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="1.75">1.75×</option><option value="2">2×</option></select></label>
       <label>音量<input id="volume" type="range" min="0" max="1" step="0.05" aria-label="音量"></label>
@@ -553,6 +662,9 @@ function activate(context) {
       <label>起播<select id="quickStart"><option value="standard">标准快启</option><option value="rapid">快速起播</option><option value="off">完整片段</option></select></label>
       <label class="check-setting"><input id="doubleClickRead" type="checkbox">双击标题从本节开始朗读</label>
       <label class="check-setting"><input id="floatingButton" type="checkbox">在朗读预览中显示悬浮按钮</label>
+      <label>附加按钮 1<select id="floatingAction1"><option value="off">不显示</option><option value="previous">上一段</option><option value="next">下一段</option><option value="replay">重听当前小段</option><option value="locate">定位朗读位置</option><option value="skipGap">跳过跟读间隔</option><option value="exitPractice">退出跟读</option></select></label>
+      <label>附加按钮 2<select id="floatingAction2"><option value="off">不显示</option><option value="previous">上一段</option><option value="next">下一段</option><option value="replay">重听当前小段</option><option value="locate">定位朗读位置</option><option value="skipGap">跳过跟读间隔</option><option value="exitPractice">退出跟读</option></select></label>
+      <label>附加按钮 3<select id="floatingAction3"><option value="off">不显示</option><option value="previous">上一段</option><option value="next">下一段</option><option value="replay">重听当前小段</option><option value="locate">定位朗读位置</option><option value="skipGap">跳过跟读间隔</option><option value="exitPractice">退出跟读</option></select></label>
       <label class="check-setting"><input id="showHeadingLevels" type="checkbox">显示标题层级标记（H1–H6）</label>
       <div class="toolbar"><button id="configure">术语与更多设置</button><button id="import-cozy">导入 Cozy 设置</button></div></details>
       <div id="status" role="status" aria-live="polite"></div><div id="notice">点击目录标题跳转；本节包含子节。</div></div><div id="compact-status" role="status" hidden></div></header><main id="outline" aria-label="Markdown 章节目录"></main>
@@ -560,6 +672,24 @@ function activate(context) {
       v.webview.onDidReceiveMessage(safe(async m => {
         if (!m || typeof m.type !== 'string') return;
         if (m.type === 'ready') { ready = true; update(); return; }
+        if (m.type==='practiceSetup' && m.revision===revision && view===v) {
+          if (['off','loop','2','3','5','selection'].includes(m.mode) && ['0','1','2','3','match'].includes(m.gap)) {
+            nextPractice=m.mode==='off'?undefined:{mode:m.mode,gap:m.gap};
+            update();
+          }
+          return;
+        }
+        if (m.type==='spokenPreview' && m.revision===revision && view===v && doc && !doc.isClosed) {
+          if (!['section','selection'].includes(m.mode)) return;
+          const plan=m.mode==='selection'?planSelection(doc,editorSelection(),readSettings()):
+            makeReadingPlan(parsed,findSection(),m.mode,readSettings());
+          const text=plan.queue.map(part=>part.text).join('\n');
+          post({type:'spokenPreview',revision,selected:selected?.id,
+            text:text.length>12000 ? text.slice(0,12000).replace(/[\uD800-\uDBFF]$/,'')+'…' : text || '没有可朗读的正文。'});
+          return;
+        }
+        if (m.type==='practiceControl' && session && session.id===m.sessionId && m.revision===revision
+          && view===v && ['exitPractice','skipGap'].includes(m.action)) { practiceControl(m.action);return; }
         if (m.type === 'academicPreview') {
           const rows=academicPreview(readSettings({speechTermsEnabled:false,speechTerms:''}));
           v.webview.postMessage({type:'academicPreview',rows}); return;
@@ -572,7 +702,7 @@ function activate(context) {
         if (m.type === 'readHeading' && m.revision === revision && config().get('doubleClickRead', true) && parsed?.headings.some(h => h.id === m.id)) {
           event('headingDoubleClick', { surface: 'reader', id: m.id }); await startReading('from', m.id); return;
         }
-        if (m.type === 'read' && m.revision === revision && ['section', 'from'].includes(m.mode)) { await startReading(m.mode); return; }
+        if (m.type === 'read' && m.revision === revision && ['section', 'from', 'selection'].includes(m.mode)) { await startReading(m.mode); return; }
         if (m.type === 'pause') commands.pause();
         if (m.type === 'stop') stop();
         if (['previous', 'next', 'seekBackward', 'seekForward', 'configure', 'importCozySettings'].includes(m.type)) await commands[m.type]?.();
@@ -582,7 +712,8 @@ function activate(context) {
           const numeric = m.name === 'speed' && Number.isFinite(m.value) && m.value >= .5 && m.value <= 2
             || m.name === 'volume' && Number.isFinite(m.value) && m.value >= 0 && m.value <= 1;
           const interaction = ['doubleClickRead', 'floatingButton', 'showHeadingLevels', 'academicTableRepeatHeaders'].includes(m.name) && typeof m.value === 'boolean';
-          if (numeric || interaction || allowed[m.name]?.includes(m.value)) await config().update(m.name, m.value, vscode.ConfigurationTarget.Global);
+          const floating=['floatingAction1','floatingAction2','floatingAction3'].includes(m.name) && quickActions.includes(m.value);
+          if (numeric || interaction || floating || (Object.hasOwn(allowed,m.name) && allowed[m.name].includes(m.value))) await config().update(m.name, m.value, vscode.ConfigurationTarget.Global);
         }
         if (m.type === 'voice') await chooseVoice();
         if (m.type === 'setup') await importKey();
@@ -609,6 +740,7 @@ function activate(context) {
     vscode.workspace.onDidChangeTextDocument(e => {
       if (!e.contentChanges.length) return;
       if (e.document !== doc) { if (e.document === previewDoc) previewContent(); return; }
+      nextPractice=undefined;
       stop('文档已修改，朗读已停止。'); parsed = parseMarkdown(doc.getText()); revision++;
       if (e.document === previewDoc) previewContent();
       selected = sectionAt(parsed, vscode.window.activeTextEditor?.document === doc ? doc.offsetAt(vscode.window.activeTextEditor.selection.active) : 0); update();
@@ -616,7 +748,7 @@ function activate(context) {
     vscode.workspace.onDidCloseTextDocument(d => { if (d === previewDoc) readingPreview?.dispose(); if (d === doc) { stop('文档已关闭。'); doc = undefined; parsed = undefined; selected = undefined; revision++; update(); } }),
     vscode.workspace.onDidChangeConfiguration(e => {
       if (!e.affectsConfiguration('mdReader')) return;
-      const live = ['speed', 'volume', 'follow', 'doubleClickRead', 'floatingButton', 'showHeadingLevels'];
+      const live = ['speed', 'volume', 'follow', 'doubleClickRead', 'floatingButton', 'showHeadingLevels','floatingAction1','floatingAction2','floatingAction3'];
       const restart = Object.keys(context.extension.packageJSON.contributes.configuration.properties)
         .some(key => !live.includes(key.slice('mdReader.'.length)) && e.affectsConfiguration(key));
       if (restart && (session || state === 'loading')) stop('朗读设置已更改，请重新开始。');

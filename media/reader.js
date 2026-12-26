@@ -14,6 +14,18 @@ function refreshExample() {
   if(key!==previewKey){previewKey=key;send('academicPreview');}
 }
 academicBox.addEventListener('toggle',refreshExample);
+const practiceMode=byId('practice-mode'),gap=byId('practice-gap'), spoken=byId('spoken-preview');
+const clearPreview=()=>{spoken.textContent='';spoken.hidden=true;};
+for (const control of [practiceMode,gap]) control.onchange=()=>send('practiceSetup',{revision,mode:practiceMode.value,gap:gap.value});
+byId('read-selection').onclick=()=>{player.prime();send('read',{mode:'selection',revision});};
+for (const mode of ['section','selection']) byId('text-'+mode).onclick=()=>{
+  clearPreview();send('spokenPreview',{mode,revision});
+};
+byId('practice-tools').addEventListener('toggle',()=>{if(!byId('practice-tools').open)clearPreview();});
+for (const [id,action] of [['practice-skip','skipGap'],['practice-exit','exitPractice']])
+  byId(id).onclick=()=>send('practiceControl',{revision,sessionId:current.session?.id,action});
+const extras=['floatingAction1','floatingAction2','floatingAction3'];
+for(const name of extras)byId(name).onchange=e=>send('setting',{name,value:e.target.value});
 byId('read').onclick = () => { player.prime(); send('read', { mode: 'section', revision }); };
 byId('from').onclick = () => { player.prime(); send('read', { mode: 'from', revision }); };
 const pause = () => current.state === 'ready' && current.session?.surface !== 'preview' ? player.resume() : send('pause');
@@ -36,12 +48,27 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('message', async e => {
   const m = e.data;
+  if(m.type==='spokenPreview') {
+    if(m.revision===revision && current.selected===m.selected && byId('practice-tools').open) {
+      spoken.textContent=m.text; spoken.hidden=false;
+    }
+    return;
+  }
   if(m.type==='academicPreview') {
     const list=academicBox.querySelector('dl');list.replaceChildren();
     for(const [label,text] of m.rows){const dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=label;dd.textContent=text;list.append(dt,dd);}
     return;
   }
   if (m.type === 'state') {
+    if(revision!==m.revision || current.selected!==m.selected)clearPreview();
+    practiceMode.value=m.nextPractice?.mode || 'off';
+    gap.value=m.nextPractice?.gap || '1'; gap.disabled=practiceMode.value==='off';
+    const p=m.practice;
+    byId('practice-live').hidden=!p;
+    byId('practice-count').textContent=p?(p.waiting?'间隔 ':'跟读 ')+(p.mode==='selection'?'第 '+p.pass+' 遍':p.pass+'/'+(p.mode==='loop'?'∞':p.mode)):'';
+    byId('practice-skip').disabled=!p?.waiting || m.state==='paused';
+    for(const id of ['read-selection','text-section','text-selection']) byId(id).disabled=!m.file;
+    extras.forEach((name,i)=>{byId(name).value=m.preferences.quickActions?.[i]||'off';});
     current = m; byId('file').textContent = m.file || '打开 Markdown 文档'; byId('status').textContent = m.detail;
     byId('engine').value = m.engine; byId('pause').disabled = !['playing', 'ready', 'paused', 'loading'].includes(m.state);
     byId('pause').textContent = m.state === 'ready' ? '播放' : m.state === 'paused' ? '继续' : '暂停';
@@ -53,7 +80,8 @@ window.addEventListener('message', async e => {
     byId('showHeadingLevels').checked = m.preferences.showHeadingLevels === true;
     byId('previous').disabled = !m.session || m.session.index <= 0 || ['complete', 'idle', 'error'].includes(m.state);
     byId('next').disabled = !m.session || m.session.index >= m.session.total - 1 || ['complete', 'idle', 'error'].includes(m.state);
-    byId('backward').disabled = byId('forward').disabled = !['playing', 'paused'].includes(m.state);
+    if (p && !p.canPrevious) byId('previous').disabled=true;
+    byId('backward').disabled = byId('forward').disabled = !!p?.waiting || !['playing', 'paused'].includes(m.state);
     const collapsed = !!m.controlsCollapsed;
     byId('controls').hidden = collapsed;
     byId('collapse').textContent = collapsed ? '▸ 朗读控制' : '▾ 朗读控制';

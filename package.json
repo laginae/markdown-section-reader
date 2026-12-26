@@ -2,7 +2,7 @@
   "name": "markdown-section-reader",
   "displayName": "Markdown 目录与朗读",
   "description": "Cozy 朗读核心：Markdown 目录、公式读法、连续播放、原文高亮和原生聊天引用。",
-  "version": "0.7.6",
+  "version": "0.8.0",
   "publisher": "local-tools",
   "license": "MIT",
   "engines": {
@@ -374,6 +374,30 @@
           "default": true,
           "scope": "application",
           "description": "在朗读预览右下角显示悬浮朗读按钮。播放中展开后可停止或前后移动五秒。"
+        },
+        "mdReader.floatingAction1": {
+          "type": "string",
+          "default": "off",
+          "enum": ["off","previous","next","replay","locate","skipGap","exitPractice"],
+          "enumDescriptions": ["不显示","上一段","下一段","重听当前小段","定位朗读位置","跳过跟读间隔","退出跟读"],
+          "scope": "application",
+          "description": "朗读预览中的附加悬浮按钮 1。"
+        },
+        "mdReader.floatingAction2": {
+          "type": "string",
+          "default": "off",
+          "enum": ["off","previous","next","replay","locate","skipGap","exitPractice"],
+          "enumDescriptions": ["不显示","上一段","下一段","重听当前小段","定位朗读位置","跳过跟读间隔","退出跟读"],
+          "scope": "application",
+          "description": "朗读预览中的附加悬浮按钮 2。"
+        },
+        "mdReader.floatingAction3": {
+          "type": "string",
+          "default": "off",
+          "enum": ["off","previous","next","replay","locate","skipGap","exitPractice"],
+          "enumDescriptions": ["不显示","上一段","下一段","重听当前小段","定位朗读位置","跳过跟读间隔","退出跟读"],
+          "scope": "application",
+          "description": "朗读预览中的附加悬浮按钮 3。"
         },
         "mdReader.showHeadingLevels": {
           "type": "boolean",

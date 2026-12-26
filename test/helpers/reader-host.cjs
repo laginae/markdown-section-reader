@@ -54,7 +54,7 @@ function readerHost(options = {}) {
     globalState: { get: (_key, fallback) => fallback, update: async () => {} },
     secrets: { get: async () => { throw new Error('No credential access in offline tests.'); } } };
   const api = loaded.exports.activate(context);
-  return { api, values, calls, doc, view, messages, errors, events, commands, receive: message => receiver(message),
+  return { api, values, calls, doc, view, editor:vscode.window.activeTextEditor, messages, errors, events, commands, receive: message => receiver(message),
     open: () => commands.get('mdReader.open')(),
     dispose: () => { for (const value of subscriptions) value.dispose?.(); } };
 }

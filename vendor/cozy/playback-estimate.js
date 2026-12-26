@@ -10,7 +10,7 @@ function invalidateEstimate(session, index) {
   const cached = estimates.get(session);
   if (cached) cached.dirty = Math.min(cached.dirty, index);
 }
-function estimatePlayback(session, index, time, speed = 1, playbackSpeed = 1) {
+function timeline(session, speed = session?.synthesisSpeed || 1) {
   if (!Array.isArray(session?.chunks) || !session.chunks.length || session.kind === 'audio-export') return null;
   let cache = estimates.get(session);
   if (!cache || cache.chunks !== session.chunks) {
@@ -24,10 +24,36 @@ function estimatePlayback(session, index, time, speed = 1, playbackSpeed = 1) {
     const measured = cache.measured?.[i];
     const synthRate = Number(cache.speeds?.[i] || speed);
     const seconds = measured > 0 && Number.isFinite(measured) ? measured :
-      (cache.base[i] ??= estimateTextSeconds(session.chunks[i])) / (synthRate > 0 ? synthRate : 1);
+      Math.max(.1, (cache.base[i] ??= estimateTextSeconds(session.chunks[i])) / (synthRate > 0 ? synthRate : 1));
     prefix[i + 1] = prefix[i] + seconds;
   }
   prefix.length = length + 1; cache.dirty = length;
+  return prefix;
+}
+
+function progressAt(session, index, fraction, total) {
+  const prefix = timeline(session);
+  const part = Math.min(1, Math.max(0, fraction || 0));
+  if (!prefix || index < 0 || index + 1 >= prefix.length) return (index + part) / Math.max(1, total || 0);
+  return (prefix[index] + (prefix[index + 1] - prefix[index]) * part) / prefix.at(-1);
+}
+
+function targetAt(prefix, progress) {
+  if (!prefix || prefix.length < 2 || !Number.isFinite(progress)) return null;
+  const time = Math.max(0, Math.min(1, progress)) * prefix.at(-1);
+  let lo = 0, hi = prefix.length - 1;
+  while (lo + 1 < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (prefix[mid] <= time) lo = mid;
+    else hi = mid;
+  }
+  return { index: lo, fraction: (time - prefix[lo]) / (prefix[lo + 1] - prefix[lo]), time };
+}
+
+function estimatePlayback(session, index, time, speed = session?.synthesisSpeed || 1, playbackSpeed = 1) {
+  const prefix = timeline(session, speed);
+  if (!prefix) return null;
+  const length = prefix.length - 1;
   index = Math.max(0, Math.min(length - 1, Math.floor(Number(index) || 0)));
   const rate = Number.isFinite(playbackSpeed) && playbackSpeed > 0 ? playbackSpeed : 1;
   return {
@@ -43,4 +69,4 @@ function formatDuration(seconds) {
   const tail = String(n % 60).padStart(2, '0');
   return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${tail}` : `${minutes}:${tail}`;
 }
-module.exports = { estimateTextSeconds, estimatePlayback, invalidateEstimate, formatDuration };
+module.exports = { estimateTextSeconds, estimatePlayback, invalidateEstimate, formatDuration, timeline, progressAt, targetAt };

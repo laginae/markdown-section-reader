@@ -11,7 +11,12 @@ globalThis.MarkdownReaderPreviewControls = ({ content, send, player, clearHeadin
   const back = button(extra, 'floating-backward', '−5', '后退五秒');
   const forward = button(extra, 'floating-forward', '+5', '前进五秒');
   const stop = button(extra, 'floating-stop', '■', '停止朗读');
+  const optional = [
+    ['previous','|◀','上一句或小段'],['next','▶|','下一句或小段'],['replay','↺','重听当前小段'],
+    ['locate','◎','定位朗读位置'],['skipGap','»','跳过间隔'],['exitPractice','×','退出跟读']
+  ].map(([action,symbol,label])=>[button(extra,'floating-'+action,symbol,label),action]);
   document.body.append(root);
+  let shortcutOrder = '';
   let state = {}, pending = false, pointerSession, lastFeedback = '';
   function paint() {
     const active = ['playing', 'paused', 'ready', 'loading'].includes(state.state) && !!state.session;
@@ -26,6 +31,24 @@ globalThis.MarkdownReaderPreviewControls = ({ content, send, player, clearHeadin
     extra.hidden = !active;
     back.disabled = forward.disabled = pending || !['playing', 'paused'].includes(state.state);
     stop.disabled = pending || !active;
+    const selected=state.preferences?.quickActions || [];
+    if (shortcutOrder!==selected.join()) {
+      shortcutOrder=selected.join();
+      for (const id of new Set(selected)) {
+        const entry=optional.find(pair=>pair[1]===id);
+        if (entry) extra.append(entry[0]);
+      }
+    }
+    for(const [el,id] of optional) {
+      el.hidden=!selected.includes(id);
+      el.disabled=pending || !active || el.hidden
+        || (id==='previous' && (state.session.index<=0 || state.practice && !state.practice.canPrevious))
+        || (id==='next' && state.session.index+1>=state.session.total)
+        || (id==='skipGap' && (!state.practice?.waiting || state.state==='paused'))
+        || (id==='exitPractice' && !state.practice)
+        || (id==='replay' && state.state==='loading');
+    }
+    if (state.practice?.waiting) back.disabled=forward.disabled=true;
     const feedback = { visible: !root.hidden, doubleClickRead: state.preferences?.doubleClickRead !== false,
       action: active ? 'pause' : 'read', label, active, canSeek: !back.disabled };
     const signature = JSON.stringify([state.revision, feedback]);
@@ -41,7 +64,7 @@ globalThis.MarkdownReaderPreviewControls = ({ content, send, player, clearHeadin
     send('previewControl', { action: name === 'toggle' ? active ? 'pause' : 'read' : name, sessionId: state.session?.id, id: state.selected,
       ...(source === 'keyboard' ? { source: 'keyboard' } : {}) });
   }
-  for (const [el, name] of [[primary, 'toggle'], [back, 'seekBackward'], [forward, 'seekForward'], [stop, 'stop']]) {
+  for (const [el, name] of [[primary, 'toggle'], [back, 'seekBackward'], [forward, 'seekForward'], [stop, 'stop'],...optional]) {
     el.addEventListener('pointerdown', e => { if (e.button === 0) { pointerSession = state.session?.id; e.preventDefault(); } });
     el.addEventListener('pointercancel', () => { pointerSession = undefined; });
     el.addEventListener('click', e => { e.stopPropagation(); action(name, e); });

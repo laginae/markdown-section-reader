@@ -4,14 +4,37 @@ const { splitOpeningAudioParts } = require('./semantic-chunker');
 const { estimateTextSeconds } = require('./playback-estimate');
 const { applyTerms, fitSpeechParts } = require('./speech-options');
 const { splitContinuousParts } = require('./listening-buffer');
+const { splitBridge } = require('./adaptive-audio');
+const { paceParts } = require('./listening-comfort');
+const { practiceSentences } = require('../core/src/practice');
 
 function makeParts(session, index, quick) {
   const text = session.chunks[index], settings = session.synthesisSettings || {};
   const changed = applyTerms(text, settings) !== text;
-  const opening = quick && !changed ? splitOpeningAudioParts(text, session.rapidQuickStart === true) : [text];
-  const grouped = session.bufferMode === 'continuous' && session.kind !== 'audio-export'
-    ? opening.flatMap(value => splitContinuousParts(value)) : opening;
-  const parts = grouped.flatMap(value => fitSpeechParts(value, settings, session.speechPartLimit || 100000));
+  const practice = session.practice?.sentences && !session.settingsPreview && session.kind !== 'audio-export';
+  const opening = practice ? practiceSentences(text)
+    : quick && !changed ? splitOpeningAudioParts(text, session.rapidQuickStart === true) : [text];
+  const continuous = !practice && session.bufferMode === 'continuous' && session.kind !== 'audio-export';
+  let grouped = continuous ? opening.flatMap(value => splitContinuousParts(value)) : opening;
+  const limit = session.bridgeLimits?.[index];
+  if (continuous && limit && !quick && !changed) {
+    const [first, rest] = splitBridge(text, limit);
+    if (rest && first.length < grouped[0].length) {
+      const short = [first, ...splitContinuousParts(rest, limit)];
+      const next = short.length <= grouped.length + 1 ? short : [first, ...splitContinuousParts(rest)];
+      if (next.length <= grouped.length + 1) grouped = next;
+    }
+  }
+  const parts = grouped.flatMap(value => {
+    const slices=fitSpeechParts(value, settings, session.speechPartLimit || 100000);
+    if (practice && slices.length>1) slices.forEach((slice,i)=>{slice.sliceNumber=(i+1)+'/'+slices.length;});
+    return slices;
+  });
+  if (practice) (session.practiceSlices ||= {})[index]=parts.map(p=>p.sliceNumber);
+  if (settings.naturalPauses && session.kind !== 'audio-export' && !session.settingsPreview) {
+    paceParts(parts, session.rhythm?.[index], session.speechPartLimit || 100000);
+    (session.partGaps ||= {})[index] = parts.map(p => p.gap);
+  }
   session.audioSpeechParts ||= {};
   session.audioSpeechParts[index] = parts.map(part => part.text);
   return parts.map(part => part.source);
@@ -29,12 +52,13 @@ function getSpeechParts(session, index) {
 
 // Freeze the plan before the first request. Timing/highlight queries may have
 // populated an estimate, but must never cause an in-flight request to be split.
-function planSpeechParts(session, index, foreground = false) {
+function planSpeechParts(session, index, foreground = false,
+  opening = (index === 0 || foreground) && session.smartQuickStart !== false && session.kind !== 'audio-export') {
   session.plannedAudioParts ||= new Set();
   if (!session.plannedAudioParts.has(index)) {
     session.audioParts ||= {};
-    const text = session.chunks[index];
-    session.audioParts[index] = makeParts(session, index, (index === 0 || foreground) && session.smartQuickStart !== false && session.kind !== 'audio-export');
+    session.audioParts[index] = makeParts(session, index, opening);
+    if (opening) (session.openingChunks ||= new Set()).add(index);
     session.plannedAudioParts.add(index);
   }
   return getSpeechParts(session, index);

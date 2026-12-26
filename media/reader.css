@@ -26,6 +26,11 @@ button:focus-visible,select:focus-visible { outline: 1px solid var(--vscode-focu
 .compact-row button { background: transparent; color: var(--vscode-descriptionForeground); padding: 4px 5px; font-size: 12px; }
 .compact-row button:hover { color: var(--vscode-foreground); background: var(--vscode-list-hoverBackground); }
 #controls { margin-top: 8px; }
+#practice-live[hidden], #spoken-preview[hidden] {display:none}
+#practice-live {align-items:center;color:var(--vscode-textLink-foreground)}
+#practice-count {font-variant-numeric:tabular-nums}
+#spoken-preview {white-space:pre-wrap;overflow-wrap:anywhere;max-height:32vh;overflow:auto;font:inherit;line-height:1.55;padding:6px;background:var(--vscode-editor-background)}
+.practice-note {color:var(--vscode-descriptionForeground);font-size:12px;line-height:1.5}
 #compact-status { margin-top: 5px; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
 details { margin: 8px 0; }
 summary { cursor: pointer; color: var(--vscode-descriptionForeground); padding: 5px 0; }

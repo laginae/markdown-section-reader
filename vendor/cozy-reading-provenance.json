@@ -1,8 +1,8 @@
 {
-  "version": "1.7.8",
-  "sourceCommit": "f7de1cbae2ba682d0694ae94c1622d73aedb75a1",
-  "coreVersion": "0.3.2",
-  "coreCommit": "18ffde5ef9b723a1244970e35d39e4ea70602c48",
+  "version": "2.4.0",
+  "sourceCommit": "27d3d3373a2522a55a201c99ec316519297f55bc",
+  "coreVersion": "0.6.0",
+  "coreCommit": "b725450c7a7cec989fcb27fe473ff4f2d7f34e38",
   "coreFiles": [
     {
       "file": "src/academic-preview.js",
@@ -10,11 +10,15 @@
     },
     {
       "file": "src/academic-speech.js",
-      "sha256": "d7b64609a008862e381feacf99c9a615a42eb4d5e49f368629104236c7600790"
+      "sha256": "7c2aaf7e612771a20ae69298f932c2e219225b0c396961de6ffeb0ea394a585b"
+    },
+    {
+      "file": "src/audio-checkpoint.js",
+      "sha256": "fceb7273a99d7f4df2ab2343e3bb7985c510e6b6ae3e3a6d3fb0ac4aeee96731"
     },
     {
       "file": "src/math-collections.js",
-      "sha256": "ae83448da7be59f1c68258a7a3b915c14167fb70200801b8a01adba8f0285865"
+      "sha256": "6cdcac130fd1eab6d5d3180da61d7e3c7f463898224ca34fa1d8824527ed304a"
     },
     {
       "file": "src/math-fractions.js",
@@ -33,20 +37,48 @@
       "sha256": "fbbbc76f71eccc7b964dfb9f7ebd255f84028293e13e1b436abf815591cb9b83"
     },
     {
+      "file": "src/pdf-display-blocks.js",
+      "sha256": "e9fa583bb5258e16e6f5aa0f1b600894996ebd0c9b1629fe1fffbb771df5b84a"
+    },
+    {
+      "file": "src/pdf-heading-hierarchy.js",
+      "sha256": "5072ae782567d3d35959e749b8027a9965d6ecd618ac2c73f52509870d4c49bc"
+    },
+    {
       "file": "src/pdf-layout.js",
       "sha256": "f764d8f6696dabcdb58ea1ff5dd16ccefb25121c0840ba3b1a7a2e95fbe40c66"
+    },
+    {
+      "file": "src/pdf-numbered-displays.js",
+      "sha256": "dd2c687b64ed48936770e892627ca55c722143d4da1b1d9958040b0fd39eaf00"
+    },
+    {
+      "file": "src/pdf-paper.js",
+      "sha256": "28581d551b1b7024ae13c7338b362222b1e897cdd9708f575ee5dab1694fafb2"
     },
     {
       "file": "src/playback-queue.js",
       "sha256": "72da68a951f25d8f55ff0e8ae5c2b59075a242c5af80e772525f48a281274e03"
     },
     {
+      "file": "src/practice.js",
+      "sha256": "5a190106f04998a29f61e013676eccd60ab3cbd9b484400f396cfbdf76b8c514"
+    },
+    {
+      "file": "src/pronunciation.js",
+      "sha256": "72d80d2707f798b03494177113c4b67c503e3fe7e337dc5063a4b187031df681"
+    },
+    {
       "file": "src/reading-position.js",
-      "sha256": "dc76c7fef8d1043ee9984caffaeb29a1c18431655daf490888897a98e97992d3"
+      "sha256": "0afae464ca9cc1688f8f30999de830b72e3e4d10938edfb7986aa2f721461653"
+    },
+    {
+      "file": "src/reading-profiles.js",
+      "sha256": "17414e62f8b34e886971c33adba273b380862e9f360d12c652c2c5b6178b4f73"
     },
     {
       "file": "src/semantic-chunker.js",
-      "sha256": "9cceab68fbc2f4423fae0e39a97ebe76f81d929080dc87f52b68e5f412e9286c"
+      "sha256": "f2d059060c8205beb5ed9114c1defaa48c39990538df98b67969cf147d0c0c00"
     },
     {
       "file": "src/structured-math.js",
@@ -58,23 +90,23 @@
     },
     {
       "file": "src/text-cleaning.js",
-      "sha256": "3c3e917fb0737d7af605703ee461e15f091c63ed662a2f8996098edcbb0f3e13"
+      "sha256": "123a0ad3cdeb59613590802179d951e8e3edabf6768e510d11a30034fc6ce887"
     },
     {
       "file": "test/math-golden-fixtures.cjs",
-      "sha256": "2a881c088b8c59fdfd637bc9af9f5c2f599224df8581a1ad73c99b88ee92d6a2"
+      "sha256": "86eb9e43e466d34a3fb0f33add5692783da0c45e2f211640b37e8d7dc25051b0"
     },
     {
       "file": "test/pdf-golden-fixtures.cjs",
-      "sha256": "c088a29a7f3cb65e3d9f7b129e43b0e1cead2a9e73234aa748741e9e1730a79a"
+      "sha256": "7bde4d6ecc42a8e7f2c12debaa9a65c977452dbf7f9c5a160cc45f8eedf65f22"
     },
     {
       "file": "index.js",
-      "sha256": "8a5ada32053c643341721a1745d32e88a3aefab02f9f499e377bef4dfab5966b"
+      "sha256": "bc9656e8519b165f219593a75d819edab5a524031bfbe7a4308fa993ec8df9b4"
     },
     {
       "file": "package.json",
-      "sha256": "460f5c8b9c265eee82e0e18c1d78e218d718ca9a422430c989028d9648e93918"
+      "sha256": "e9b5ce922579187b153115bd43df77af9865460cd4e48234914973a687ba925e"
     },
     {
       "file": "LICENSE",
@@ -129,38 +161,50 @@
     },
     {
       "file": "speech-options.js",
-      "sourceSha256": "5abad313571172ecedd1e26990350d8dd95d2cbd0e3c2748ee411e0d2386ea1e",
-      "vendoredSha256": "5abad313571172ecedd1e26990350d8dd95d2cbd0e3c2748ee411e0d2386ea1e",
-      "adaptation": null
+      "sourceSha256": "ca6f36d6f8839ca864e2bbea6603c98cefa998781957725dff15d1d83c2f169f",
+      "vendoredSha256": "7b31ae2fdcc0ae6d057c6bda2fad4b7e9a5785439e3f75e543ea5c15557faff2",
+      "adaptation": "Replace npm core imports with the bundled portable core."
     },
     {
       "file": "speech-parts.js",
-      "sourceSha256": "84d6bd538c97fe02442bbccb2d7789e974960ca168e772146f1b35174ebad317",
-      "vendoredSha256": "84d6bd538c97fe02442bbccb2d7789e974960ca168e772146f1b35174ebad317",
-      "adaptation": null
+      "sourceSha256": "d878c1d50694830f42ba115f27bed2d581b61b923b3e925909b1a602e5b805de",
+      "vendoredSha256": "1ec99c5b627e2184ab19dc942460056e13311aacf2fdb6981ecc662b09a72631",
+      "adaptation": "Replace npm core imports with the bundled portable core."
     },
     {
       "file": "semantic-chunker.js",
-      "sourceSha256": "de4f0032597bee887bc5e63c3b4f9cf5d15893db70a68b004a293d353410feb0",
-      "vendoredSha256": "86a381e1c213337223b06ce58820062ac12103c952e71ff9e5a03fcd296daf65",
+      "sourceSha256": "fab0efc3744c97c545905d5a385d0699bb8dc5c76ac81a078fc1a1c3f9b5967b",
+      "vendoredSha256": "fd90ae3027545f0b897900b35add7f9902cca148c31ef003f880fdef9cc2b09e",
       "adaptation": "Replace npm core imports with the bundled portable core."
     },
     {
       "file": "playback-estimate.js",
-      "sourceSha256": "25b45157c46bb70ca00cbb524ec3431d621cc691e9ee807a6eb6789aec75807b",
-      "vendoredSha256": "25b45157c46bb70ca00cbb524ec3431d621cc691e9ee807a6eb6789aec75807b",
+      "sourceSha256": "cd63011dd3da6bb1ea2a2456ff9cf10de7502bd352a648f15a02a055c9b7580e",
+      "vendoredSha256": "cd63011dd3da6bb1ea2a2456ff9cf10de7502bd352a648f15a02a055c9b7580e",
       "adaptation": null
     },
     {
       "file": "listening-buffer.js",
-      "sourceSha256": "ef6cb0b5c5c2ff381254a23ee46a9e3056ef745ae5644f79fa255891401aaad9",
-      "vendoredSha256": "ef6cb0b5c5c2ff381254a23ee46a9e3056ef745ae5644f79fa255891401aaad9",
+      "sourceSha256": "2ba33532e0343612582ea860b1b34b9db75172e111b8a2ff6f32dea16bcb1f3b",
+      "vendoredSha256": "2ba33532e0343612582ea860b1b34b9db75172e111b8a2ff6f32dea16bcb1f3b",
       "adaptation": null
     },
     {
       "file": "preparation-pool.js",
-      "sourceSha256": "2571e9f4080f5c4f6176d0f708f334295c93ec472c8b3d3e2417109b6f615b33",
-      "vendoredSha256": "2571e9f4080f5c4f6176d0f708f334295c93ec472c8b3d3e2417109b6f615b33",
+      "sourceSha256": "43a10439ed5d5492f7d551d0706114638693ca93849b47277919d9ecd067aaa3",
+      "vendoredSha256": "43a10439ed5d5492f7d551d0706114638693ca93849b47277919d9ecd067aaa3",
+      "adaptation": null
+    },
+    {
+      "file": "adaptive-audio.js",
+      "sourceSha256": "b03d680f14206dc433488330f6cec5a84aa7acc672db3a92a253cf193a2e8f56",
+      "vendoredSha256": "b03d680f14206dc433488330f6cec5a84aa7acc672db3a92a253cf193a2e8f56",
+      "adaptation": null
+    },
+    {
+      "file": "listening-comfort.js",
+      "sourceSha256": "eefb3235021d69d7b790e90f6a20d64bf1ffd6f3e38ab6fded1216c31d3561a0",
+      "vendoredSha256": "eefb3235021d69d7b790e90f6a20d64bf1ffd6f3e38ab6fded1216c31d3561a0",
       "adaptation": null
     }
   ]

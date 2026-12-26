@@ -9,7 +9,7 @@ const git = args => execFileSync('git', args, { cwd: source, encoding: 'utf8' })
 if (git(['status', '--porcelain'])) throw new Error('Use a clean, committed source checkout.');
 const modules = ['academic-speech.js', 'structured-math.js', 'math-symbols.js', 'math-functions.js',
   'math-variable-labels.js', 'math-collections.js', 'math-fractions.js', 'speech-options.js', 'speech-parts.js',
-  'semantic-chunker.js', 'playback-estimate.js', 'listening-buffer.js', 'preparation-pool.js'];
+  'semantic-chunker.js', 'playback-estimate.js', 'listening-buffer.js', 'preparation-pool.js', 'adaptive-audio.js', 'listening-comfort.js'];
 const hash = data => createHash('sha256').update(data).digest('hex');
 const coreRoot = path.join(source, 'node_modules/@laginae/note-reader-core');
 const corePackage = JSON.parse(fs.readFileSync(path.join(coreRoot, 'package.json'), 'utf8'));

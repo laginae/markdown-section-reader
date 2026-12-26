@@ -35,7 +35,8 @@ img { max-width: 100%; } .image-alt { color: var(--vscode-descriptionForeground)
 #floating-reader button:hover { background: var(--vscode-list-hoverBackground); }
 #floating-reader #floating-toggle:hover { background: var(--vscode-button-hoverBackground); }
 #floating-reader button:disabled { opacity: .45; cursor: default; }
-.floating-extra { display: flex; flex-direction: row; max-width: 0; opacity: 0; overflow: hidden; visibility: hidden; transition: max-width .15s, opacity .15s; }
-#floating-reader:hover .floating-extra, #floating-reader:focus-within .floating-extra { max-width: 102px; opacity: 1; visibility: visible; }
-@media (hover: none) { #floating-reader .floating-extra { max-width: 102px; opacity: 1; visibility: visible; } }
+#floating-reader [hidden] { display:none; }
+.floating-extra { display: flex; flex-direction: row; flex-wrap:wrap; max-width: 0; max-height:36px; opacity: 0; overflow: hidden; visibility: hidden; transition: max-width .15s, opacity .15s; }
+#floating-reader:hover .floating-extra, #floating-reader:focus-within .floating-extra { max-width: min(204px, calc(100vw - 84px)); max-height:108px; opacity: 1; visibility: visible; }
+@media (hover: none) { #floating-reader .floating-extra { max-width: min(204px, calc(100vw - 84px)); max-height:108px; opacity: 1; visibility: visible; } }
 @media (prefers-reduced-motion: reduce) { .floating-extra { transition: none; } }

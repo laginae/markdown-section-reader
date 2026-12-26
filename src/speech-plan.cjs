@@ -83,7 +83,7 @@ function makeReadingPlan(parsed, section, mode, input = {}, position) {
     if (text) { chunks.push(text); offsets.push(cursor); }
     cursor += cut;
   }
-  const planning = { chunks, bufferMode: settings.buffering, smartQuickStart: settings.quickStart !== 'off',
+  const planning = { chunks, practice:input.practice, bufferMode: settings.buffering, smartQuickStart: settings.quickStart !== 'off',
     rapidQuickStart: settings.quickStart === 'rapid', speechPartLimit: settings.chunkLimit,
     synthesisSettings: { ...settings, speechTermsEnabled: false } };
   const queue = [];
@@ -110,4 +110,23 @@ function academicPreview(input) {
     return [label, plan.queue.map(part=>part.text).join(' ') || '（略过）'];
   });
 }
-module.exports = { normalizeReadingSettings, makeReadingPlan, spokenBlock, rangesFor, academicPreview };
+// A selected range is parsed in isolation: a table or heading cannot pull
+// neighbouring text into a paid request. Restore source offsets afterwards.
+function planSelection(document,editor,settings) {
+  const range=editor?.selection;
+  if (editor?.document!==document || !range?.start || !range.end || range.isEmpty || editor.selections?.length>1)
+    throw new Error('请在当前 Markdown 编辑器里选择一段连续文字。');
+  const from=document.offsetAt(range.start), to=document.offsetAt(range.end);
+  const source=document.getText();
+  if (!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<=from||to>source.length)
+    throw new Error('选区已变化，请重新选择。');
+  const parsed=require('./markdown.cjs').parseMarkdown(source.slice(from,to));
+  const plan=makeReadingPlan(parsed,{from:0,to:parsed.length},'section',settings);
+  for (const item of plan.queue) {
+    item.from+=from;item.to+=from;
+    item.ranges=item.ranges.map(r=>({from:r.from+from,to:r.to+from}));
+  }
+  return {...plan,from,to};
+}
+
+module.exports = { planSelection, normalizeReadingSettings, makeReadingPlan, spokenBlock, rangesFor, academicPreview };

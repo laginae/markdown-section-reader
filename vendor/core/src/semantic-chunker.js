@@ -2,17 +2,34 @@
 
 const DEFAULT_CHUNK_LIMITS = [40, 80, 120, 160, 280, 320];
 
+let segmenter;
+function sentenceRanges(input) {
+  const text = String(input || '');
+  if (!text.trim()) return [];
+  const parts = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
+    ? (segmenter ||= new Intl.Segmenter(undefined, { granularity:'sentence' })).segment(text)
+    : Array.from(text.matchAll(/[\s\S]+?(?:[。！？!?]+["'\u2019\u201d\u300d\u300f\uff09]*\s*|\.(?!\d)["'\u2019\u201d]*(?=\s|$)\s*|\n+|$)/g),
+      m => ({index:m.index, segment:m[0]}));
+  const result = [];
+  let start = 0;
+  for (const part of parts) {
+    const end = part.index + part.segment.length;
+    const last = text.slice(Math.max(start, end - 80), end).trim();
+    const next = text.slice(end, end + 64).trimStart();
+    if (next && (!last || /\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|e\.g|i\.e)\.$/i.test(last)
+      || (/\b(?:Fig|Figs|Eq|Eqs|Sec|Vol|No|Tab|Ref|Refs)\.$/i.test(last) && /^[(\[]?\d/.test(next))
+      || (/^(?:[A-Z]\.\s*){1,4}$/.test(last) && /^(?:[A-Z]\.|[A-Z][a-z]+\b)/.test(next))
+      || (/\b(?:[A-Za-z]\.){2,}$/.test(last) && /^[a-z]/.test(next)))) continue;
+    if (text.slice(start,end).trim()) result.push({start,end});
+    start = end;
+  }
+  return result;
+}
+
 function openingSentenceCut(text, threshold) {
-  const segmenter = typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function'
-    ? new Intl.Segmenter(undefined, { granularity: 'sentence' }) : null;
-  const segments = segmenter ? segmenter.segment(text)
-    : Array.from(text.matchAll(/[\s\S]*?(?:[。！？!?]["'\u2019\u201d\u3009-\u3011\u3015\uff09]*|\.(?!\d)(?=\s|$)|$)/g),
-      (match) => ({ index: match.index, segment: match[0] }));
-  for (const segment of segments) {
-    const sentence = segment.segment.trimEnd();
-    if (!sentence.trim()) continue;
-    if (/(?:\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St|vs|etc|Fig|Figs|Eq|Eqs|Sec|Vol|No|e\.g|i\.e)|\b[A-Z](?:\.[A-Z])*)\.$/i.test(sentence)) continue;
-    const end = segment.index + sentence.length;
+  for (const range of sentenceRanges(text)) {
+    const sentence = text.slice(range.start,range.end).trimEnd();
+    const end = range.start + sentence.length;
     if (/[。！？!?.]["'\u2019\u201d\u3009-\u3011\u3015\uff09]*$/.test(sentence)
       && Array.from(text.slice(0, end).replace(/\s/g, '')).length >= threshold) return end;
   }
@@ -103,6 +120,9 @@ function chooseChunkCut(text, limit) {
     }
   }
 
+  // A complete code point takes precedence over a one-unit user preference.
+  if (/[\uD800-\uDBFF]/.test(search[safeLimit - 1]) && /[\uDC00-\uDFFF]/.test(search[safeLimit]))
+    return safeLimit === 1 ? 2 : safeLimit - 1;
   return safeLimit;
 }
 
@@ -224,6 +244,7 @@ function createIncrementalSpeechChunker(maxLengths = DEFAULT_CHUNK_LIMITS, optio
 
 module.exports = {
   DEFAULT_CHUNK_LIMITS,
+  sentenceRanges,
   chooseChunkCut,
   createIncrementalSpeechChunker,
   normalizeChunkText,
