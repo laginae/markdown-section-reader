@@ -51,6 +51,12 @@ img { max-width: 100%; } .image-alt { color: var(--vscode-descriptionForeground)
   display:block; width:100%; height:100%; flex:none; pointer-events:none;
   filter:drop-shadow(0 1px 1px #301c232b);
 }
+/* The two SVG layers must stay opaque, even when a host theme dims icons. */
+[data-cozy-cat="cat-full"] > svg.cozy-cat-face.cozy-pet,
+[data-cozy-cat="cat-full"] .cozy-pet-head > svg.cozy-pet-portrait {
+  opacity: 1;
+  filter: none;
+}
 [data-cozy-cat] .cozy-cat-awake, [data-cat-phase="paused"] .cozy-cat-listen { display:none; }
 [data-cozy-cat][data-cat-phase="paused"] .cozy-cat-awake { display:inline; }
 button[data-cozy-cat] > .cozy-cat-action {

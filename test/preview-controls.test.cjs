@@ -115,6 +115,9 @@ test('悬浮开关即时隐藏，再开启时保留当前播放会话', t => {
 test('the optional pet reuses the active button and returns to the original control after stop',t=>{
   const f=fixture(t);
   const primary=f.el('floating-toggle');
+  const sheet=f.win.document.createElement('style');
+  sheet.textContent='button svg {opacity:.85}'+source('preview.css');
+  f.win.document.head.append(sheet);
   Object.assign(f.state.preferences,{floatingButtonStyle:'cat-full',catSize:48,catMotion:'lively'});
   f.update({state:'playing',session:{id:5}});
   const portrait=primary.querySelector('.cozy-pet');
@@ -123,6 +126,11 @@ test('the optional pet reuses the active button and returns to the original cont
   f.update({state:'paused'});
   assert.equal(primary.dataset.catPhase,'paused');
   assert.equal(primary.querySelector('.cozy-pet'),portrait);
+  for (const layer of [portrait,portrait.querySelector('.cozy-pet-portrait')]) {
+    const style=f.win.getComputedStyle(layer);
+    assert.equal(style.opacity,'1');
+    assert.equal(style.filter,'none');
+  }
   assert.match(primary.getAttribute('aria-label'),/继续/);
   f.update({state:'idle',session:null});
   assert.equal(f.el('floating-toggle'),primary);

@@ -1,4 +1,4 @@
-# Markdown 目录与朗读 0.9.0
+# Markdown 目录与朗读 0.9.1
 
 适用于 Qoder、Cursor 和 VS Code。支持章节导航、本节或从本节开始朗读，以及原文与“朗读预览”高亮。预览使用本地 KaTeX 和 Mermaid 渲染。
 
@@ -6,9 +6,15 @@
 
 ## 本次更新
 
+- 0.9.1 修正全身小橘猫的图层透明度和投影，避免身体轮廓透过脸部。
+
 - “朗读设置 → 正文括号”可选自然停顿、保留原始标点或跳过括号及内容。“实际读法预览”增加正文样例。本节和选区预览同样使用当前读法，均在本机完成。省略内容可能漏掉重要条件。
 - 朗读预览中，默认保留标准图标；可切换静态、动态头像或全身小橘猫。全身模式支持三档大小、轻柔或活泼动画、可选拖动和暂停休息。遵循减少动态效果偏好。
 - 仍采用系统语音或 MiMo，不新增联网服务或密钥。使用 MiMo 会将文字发给小米，详见[平台数据政策](https://privacy.mi.com/XiaomiMiMoPlatform/zh_CN/)。
+
+<img src="media/full-cat-demo.gif" width="336" alt="浅色和深色背景下，小橘猫听书时轻摇尾巴，暂停后睁眼，再趴在书上休息">
+
+左侧为浅色背景，右侧为深色背景并显示播放按钮。演示缩短了等待时间；开启休息动画后，实际暂停 30 秒才会趴下。
 
 ## 跟读与选区
 
@@ -62,7 +68,7 @@
 
 ## 使用
 
-1. 从 [GitHub Releases](https://github.com/laginae/markdown-section-reader/releases/latest) 下载并安装 `markdown-section-reader-0.9.0.vsix`。已开启的窗口若仍使用旧版本，重载该窗口。
+1. 从 [GitHub Releases](https://github.com/laginae/markdown-section-reader/releases/latest) 下载并安装 `markdown-section-reader-0.9.1.vsix`。已开启的窗口若仍使用旧版本，重载该窗口。
 2. 打开 Markdown，通过活动栏书本图标或命令“Markdown 朗读：打开目录与朗读”进入。
 3. 点击目录标题跳转，再点“只读本节”或“从本节开始”。本节包含子节，遇到下一个同级或更高级标题停止。
 4. 打开“朗读预览”可查看公式、图表、目录定位及高亮。普通 IDE 内置预览没有本插件的选区工具和高亮桥接。
