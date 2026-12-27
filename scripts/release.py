@@ -33,7 +33,7 @@ def pack(target, entries):
 entries = []
 for folder in ['src', 'media', 'vendor', 'test', 'scripts', 'out']:
     entries.extend((f'{root.name}/{p.relative_to(root).as_posix()}', p.read_bytes()) for p in (root / folder).rglob('*') if p.is_file())
-for name in ['package.json', 'package-lock.json', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
+for name in ['package.json', 'package.nls.json', 'package.nls.zh-cn.json', 'package-lock.json', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
              'qa/README.md', 'qa/formula-reading.md', 'qa/build-assets.json',
              'qa/offline-tests.tap', 'qa/release-audit.json', 'qa/verification-summary.json', 'qa/startup-benchmark.json']:
     entries.append((f'{root.name}/{name}', (root / name).read_bytes()))

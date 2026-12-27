@@ -134,7 +134,7 @@ function activate(context) {
       while (!ready && Date.now() < sidebarDeadline) await new Promise(r => setTimeout(r, 50));
       if (!ready && !panel) {
         // Cursor 3 的自定义侧栏在恢复布局时可能不挂载视图；用公开 Panel API 保持可用。
-        panel = vscode.window.createWebviewPanel('mdReader.reader', '目录与朗读',
+        panel = vscode.window.createWebviewPanel('mdReader.reader', 'CozyCat · 目录与朗读',
           { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true }, { retainContextWhenHidden: true });
         resolveReader(panel, 'editor'); event('sidebarFallback');
         await vscode.commands.executeCommand('workbench.action.closeSidebar');
@@ -611,7 +611,7 @@ function activate(context) {
     stop(); audioCache.clear();
     for (const [name, value] of Object.entries(settings)) if (name !== 'engine' && value !== undefined) await config().update(name, value, vscode.ConfigurationTarget.Global);
     await config().update('engine', engine, vscode.ConfigurationTarget.Global);
-    vscode.window.showInformationMessage('已导入 Cozy 的语音、倍速、公式、术语与缓冲设置。MiMo 密钥保存在当前 IDE 的密钥库中。');
+    vscode.window.showInformationMessage('已导入 CozyCat 的语音、倍速、公式、术语与缓冲设置。MiMo 密钥保存在当前 IDE 的密钥库中。');
   }
   const commands = {
     open: ensureView, openPreview, copyPreviewSelectionReference, addPreviewSelectionToChat, readFromPreviewSelection, toggleControls: () => setControlsCollapsed(!controlsCollapsed), readSection: () => startReading('section'), readFrom: () => startReading('from'),
@@ -677,7 +677,7 @@ function activate(context) {
       <label>附加按钮 2<select id="floatingAction2"><option value="off">不显示</option><option value="previous">上一段</option><option value="next">下一段</option><option value="replay">重听当前小段</option><option value="locate">定位朗读位置</option><option value="skipGap">跳过跟读间隔</option><option value="exitPractice">退出跟读</option></select></label>
       <label>附加按钮 3<select id="floatingAction3"><option value="off">不显示</option><option value="previous">上一段</option><option value="next">下一段</option><option value="replay">重听当前小段</option><option value="locate">定位朗读位置</option><option value="skipGap">跳过跟读间隔</option><option value="exitPractice">退出跟读</option></select></label>
       <label class="check-setting"><input id="showHeadingLevels" type="checkbox">显示标题层级标记（H1–H6）</label>
-      <div class="toolbar"><button id="configure">术语与更多设置</button><button id="import-cozy">导入 Cozy 设置</button></div></details>
+      <div class="toolbar"><button id="configure">术语与更多设置</button><button id="import-cozy">导入 CozyCat 设置</button></div></details>
       <div id="status" role="status" aria-live="polite"></div><div id="notice">点击目录标题跳转；本节包含子节。</div></div><div id="compact-status" role="status" hidden></div></header><main id="outline" aria-label="Markdown 章节目录"></main>
       <script nonce="${nonce}" src="${uri('player.js')}"></script><script nonce="${nonce}" src="${uri('reader.js')}"></script></body></html>`;
       v.webview.onDidReceiveMessage(safe(async m => {

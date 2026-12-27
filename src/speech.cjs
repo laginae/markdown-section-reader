@@ -57,7 +57,7 @@ async function importObsidianSecret(vault = '', secretName = 'xiaomi-mimo') {
   return key;
 }
 async function readObsidianSpeechPreferences(vault = '') {
-  if (process.platform !== 'win32') throw new Error('自动导入 Cozy 设置目前仅支持 Windows。');
+  if (process.platform !== 'win32') throw new Error('自动导入 CozyCat 设置目前仅支持 Windows。');
   const executable = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Obsidian', 'Obsidian.com');
   const fields = ['speechEngine', 'mimoVoice', 'mimoSecretName', 'systemVoiceWindows', 'systemVoiceMac', 'playbackSpeed', 'playbackVolume',
     'mimoChunkLimit', 'onlinePrefetchChunks', 'continuousListening', 'smartQuickStart', 'rapidQuickStart',
@@ -66,13 +66,13 @@ async function readObsidianSpeechPreferences(vault = '') {
   const code = `(()=>{const s=app.plugins.plugins['note-reader-cosyvoice']?.settings;if(!s)return 'MDR_PREFS:';const o={};for(const k of ${JSON.stringify(fields)})o[k]=s[k];return 'MDR_PREFS:'+Buffer.from(JSON.stringify(o),'utf8').toString('base64')})()`;
   const output = await new Promise((resolve, reject) => {
     execFile(executable, [...(vault ? [`vault=${vault}`] : []), 'eval', `code=${code}`], { windowsHide: true, timeout: 15000, maxBuffer: 131072 },
-      (error, stdout) => error ? reject(new Error('无法读取 Cozy 设置，请保持 Obsidian 与 Cozy 插件运行，并启用 Obsidian 命令行接口。')) : resolve(stdout));
+      (error, stdout) => error ? reject(new Error('无法读取 CozyCat 设置，请保持 Obsidian 与 CozyCat 插件运行，并启用 Obsidian 命令行接口。')) : resolve(stdout));
   });
   try {
     const encoded = output.match(/MDR_PREFS:([A-Za-z0-9+/=]+)/)?.[1];
     const data = JSON.parse(Buffer.from(encoded || '', 'base64').toString('utf8'));
     if (!['system-tts', 'mimo-tts'].includes(data.speechEngine)) throw new Error();
     return data;
-  } catch { throw new Error('没有找到可导入的 Cozy 系统语音或 MiMo 配置。'); }
+  } catch { throw new Error('没有找到可导入的 CozyCat 系统语音或 MiMo 配置。'); }
 }
 module.exports = { synthesize, listSystemVoices, importObsidianSecret, readObsidianSpeechPreferences };

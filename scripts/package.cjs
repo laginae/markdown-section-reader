@@ -6,20 +6,21 @@ const { deflateRawSync } = require('node:zlib');
 const { createHash } = require('node:crypto');
 const root = path.resolve(__dirname, '..');
 const pkg = require('../package.json');
+const labels = require('../package.nls.json');
 const hash = data => createHash('sha256').update(data).digest('hex');
 const escape = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 function list(folder) {
   return fs.readdirSync(path.join(root, folder), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)).flatMap(e => e.isDirectory() ? list(`${folder}/${e.name}`) : e.isFile() ? [`${folder}/${e.name}`] : []);
 }
-const names = ['package.json', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', ...list('out'), ...list('media'), ...list('vendor/licenses')];
+const names = ['package.json', 'package.nls.json', 'package.nls.zh-cn.json', 'README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md', ...list('out'), ...list('media'), ...list('vendor/licenses')];
 const manifest = `<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
 <Metadata><Identity Language="en-US" Id="${escape(pkg.name)}" Version="${escape(pkg.version)}" Publisher="${escape(pkg.publisher)}"/>
-<DisplayName>${escape(pkg.displayName)}</DisplayName><Description xml:space="preserve">${escape(pkg.description)}</Description><Tags>cursor,markdown,tts</Tags><Categories>Other</Categories><GalleryFlags/>
-<Properties><Property Id="Microsoft.VisualStudio.Code.Engine" Value="${escape(pkg.engines.vscode)}"/><Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="ui"/></Properties><License>extension/LICENSE</License></Metadata>
+<DisplayName>${escape(labels.displayName)}</DisplayName><Description xml:space="preserve">${escape(labels.description)}</Description><Tags>cursor,markdown,tts</Tags><Categories>Other</Categories><GalleryFlags/>
+<Properties><Property Id="Microsoft.VisualStudio.Code.Engine" Value="${escape(pkg.engines.vscode)}"/><Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="ui"/></Properties><License>extension/LICENSE</License><Icon>extension/${escape(pkg.icon)}</Icon></Metadata>
 <Installation><InstallationTarget Id="Microsoft.VisualStudio.Code"/></Installation><Dependencies/>
-<Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/><Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true"/><Asset Type="Microsoft.VisualStudio.Services.Content.License" Path="extension/LICENSE" Addressable="true"/></Assets></PackageManifest>`;
-const types = '<?xml version="1.0" encoding="utf-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' + Object.entries({ json: 'application/json', vsixmanifest: 'text/xml', md: 'text/markdown', cjs: 'application/javascript', js: 'application/javascript', mjs: 'application/javascript', css: 'text/css', svg: 'image/svg+xml', woff2: 'font/woff2', txt: 'text/plain', '': 'text/plain' }).map(([extension, type]) => `<Default Extension="${extension}" ContentType="${type}"/>`).join('') + '</Types>';
+<Assets><Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true"/><Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true"/><Asset Type="Microsoft.VisualStudio.Services.Content.License" Path="extension/LICENSE" Addressable="true"/><Asset Type="Microsoft.VisualStudio.Services.Icons.Default" Path="extension/${escape(pkg.icon)}" Addressable="true"/></Assets></PackageManifest>`;
+const types = '<?xml version="1.0" encoding="utf-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' + Object.entries({ json: 'application/json', vsixmanifest: 'text/xml', md: 'text/markdown', cjs: 'application/javascript', js: 'application/javascript', mjs: 'application/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', woff2: 'font/woff2', txt: 'text/plain', '': 'text/plain' }).map(([extension, type]) => `<Default Extension="${extension}" ContentType="${type}"/>`).join('') + '</Types>';
 const contents = { 'extension.vsixmanifest': Buffer.from(manifest), '[Content_Types].xml': Buffer.from(types) };
 for (const name of names) contents[`extension/${name}`] = fs.readFileSync(path.join(root, name));
 const table = Array.from({ length: 256 }, (_, n) => { for (let i = 0; i < 8; i++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });

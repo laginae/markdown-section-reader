@@ -1,6 +1,14 @@
-# Markdown 目录与朗读 0.9.1
+<img src="media/cozy-cat.png" alt="CozyCat" width="80" align="right">
+
+# CozyCat Read Aloud - Markdown
+
+**CozyCat - Markdown 目录与朗读** · 作者：**CozyCat Contributors**
 
 适用于 Qoder、Cursor 和 VS Code。支持章节导航、本节或从本节开始朗读，以及原文与“朗读预览”高亮。预览使用本地 KaTeX 和 Mermaid 渲染。
+
+[下载 VSIX](https://github.com/laginae/markdown-section-reader/releases/latest) · [使用说明](#使用)
+
+原名 **Markdown 目录与朗读**。扩展 ID 仍为 `local-tools.markdown-section-reader`，原有设置、命令和快捷键不变。
 
 目录默认隐藏 H1–H6 标记，通过缩进和字重区分层级；悬停标题可查看级别和行号。在“朗读控制 → 朗读设置”中可重新启用标题层级标记。
 
@@ -31,7 +39,7 @@
 - 新增默认开启的“每行重复表头”。关闭后，先读一次表头，再按行读数值；保留行号、空单元格位置和零值。智能略过大数字表与此开关独立，可从朗读设置或编辑器配置修改。
 - 同步 Cozy 桌面版 2.6.0（`01a11f4`）与朗读核心库 0.7.0（`b6bf0b3`）的公式和表格规则；不把修饰符擅自解释为平均值、上下界或导数，复杂公式继续受智能跳过规则保护。
 - 在“朗读控制 → 朗读设置”直接选择公式读法、区间读法和简单函数读法。简单函数默认保留 of，可在简洁模式选择 `f x`；完整模式不变。修改读法后需重新开始朗读。
-- 从 Obsidian 导入 Cozy 设置时，一并导入公式、简单函数与每行表头选项；不自动更换现有引擎、音色或密钥。
+- 从 Obsidian 导入 CozyCat 设置时，一并导入公式、简单函数与每行表头选项；不自动更换现有引擎、音色或密钥。
 - 目录解析和纯文本朗读不再预先初始化 KaTeX；实际渲染公式时再加载。并发起读共享系统音色查询，过期起读在文本准备前退出。等待统计计入文本准备和音色查询，仍不能保证在线接口无等待。
 
 在朗读预览正文中按空格可暂停／继续当前朗读，隐藏悬浮按钮后也可使用。焦点在按钮、链接、输入框或可编辑内容上时，空格保留控件原有行为；没有朗读会话时仍可用空格滚动页面。长按空格不会反复切换播放状态。
@@ -52,7 +60,7 @@
 
 从预览启读时，音频也在该预览中播放；控制栏与悬浮按钮共享同一个播放会话。首次点击会准备媒体播放，若宿主仍阻止自动播放，圆形按钮显示“播放朗读”，再点一次即可。关闭播放所在预览会停止朗读。IDE 普通源码编辑器和内置预览没有自定义悬浮按钮。
 
-## Cozy 朗读能力
+## CozyCat 朗读能力
 
 - 直接复用 Cozy Read Aloud 提交 `bf82c32` 的公式读法、文献引用、术语替换、语义断句、快启、缓冲规划与音频准备队列，以及核心库 0.3.1 的表格规则；来源和逐文件散列可核验。
 - 简单公式自然转读，例如 `\frac{1}{2}` 读作“2 分之 1”。复杂公式可提示、尝试完整读出或略过。详读模式明确读出下标等结构；不保证任意 LaTeX 都能正确口述。
@@ -64,15 +72,15 @@
 - 暂停、继续、停止、上/下一音频片段、前后五秒、实时倍速和音量。面板非输入控件获得焦点时，空格暂停，左右键移动五秒。
 - 朗读控制可以收起，“朗读设置”默认折叠。
 
-系统语音使用本机已安装的声音，MiMo 使用官方 `mimo-v2.5-tts`。系统音色的自然程度取决于已安装声音。MiMo 沿用 Cozy 的完整音频生成与提前合成机制，不把提前合成称为供应商流式播放。
+系统语音使用本机已安装的声音，MiMo 使用官方 `mimo-v2.5-tts`。系统音色的自然程度取决于已安装声音。MiMo 沿用 CozyCat 的完整音频生成与提前合成机制，不把提前合成称为供应商流式播放。
 
 ## 使用
 
 1. 从 [GitHub Releases](https://github.com/laginae/markdown-section-reader/releases/latest) 下载并安装 `markdown-section-reader-0.9.1.vsix`。已开启的窗口若仍使用旧版本，重载该窗口。
-2. 打开 Markdown，通过活动栏书本图标或命令“Markdown 朗读：打开目录与朗读”进入。
+2. 打开 Markdown，通过活动栏书本图标或命令“CozyCat：打开目录与朗读”进入。
 3. 点击目录标题跳转，再点“只读本节”或“从本节开始”。本节包含子节，遇到下一个同级或更高级标题停止。
 4. 打开“朗读预览”可查看公式、图表、目录定位及高亮。普通 IDE 内置预览没有本插件的选区工具和高亮桥接。
-5. 要与 Obsidian Cozy 的音色和读法一致，点击朗读设置内的“导入 Cozy 设置”。Windows 上需保持 Obsidian、Cozy 运行并启用 Obsidian CLI。支持导入系统语音或 MiMo 的音色、倍速、音量、缓冲、公式、表格和术语设置。
+5. 要与 Obsidian 版 CozyCat 的音色和读法一致，点击朗读设置内的“导入 CozyCat 设置”。Windows 上需保持 Obsidian 与 CozyCat 插件运行并启用 Obsidian CLI。支持导入系统语音或 MiMo 的音色、倍速、音量、缓冲、公式、表格和术语设置。
 
 MiMo 密钥从 Obsidian SecretStorage 读取并保存到当前 IDE 的 SecretStorage；Cursor 与 Qoder 分别保存。也可以单独点击“导入 MiMo”或执行“设置 MiMo 密钥”，随后选择 MiMo 引擎。
 
@@ -109,6 +117,10 @@ npm run package
 
 `vendor/cozy-reading-provenance.json` 记录复用模块、完整核心库的源散列和依赖路径适配。许可证保存在 `vendor/licenses`。打包及本地安装核对报告生成在未公开的 `qa` 目录，不随源码发布。
 
-需要同步上游时，先准备干净的 Cozy 源码提交，再执行 `node scripts/sync-cozy.cjs <Cozy源码目录>`；脚本只复制明确列出的 16 个朗读模块及其固定版本核心库，不读取笔记或插件设置。
+需要同步上游时，先准备干净的 CozyCat 桌面版源码提交，再执行 `node scripts/sync-cozy.cjs <CozyCat源码目录>`；脚本只复制明确列出的 16 个朗读模块及其固定版本核心库，不读取笔记或插件设置。
 
-本次以通用样例完成离线自动测试、打包与安装文件核对；没有在线合成、导入真实密钥或重复执行 IDE 整套交互验收。
+可用通用样例完成离线自动测试和 VSIX 打包。安装核对与 IDE 交互验收需要另行执行，不必使用真实文档或密钥。
+
+## CozyCat 系列
+
+[Obsidian 桌面版](https://github.com/laginae/note-reader-cosyvoice) · [Obsidian 移动版](https://github.com/laginae/note-reader-mobile) · [网页版](https://laginae.github.io/cozy-read-aloud-web/) · [油猴脚本](https://github.com/laginae/cozy-read-aloud-userscript) · [朗读核心库](https://github.com/laginae/note-reader-core)
