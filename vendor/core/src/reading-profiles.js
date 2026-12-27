@@ -37,6 +37,7 @@ function academicOptions(s = {}) {
     ...fields,
     academicTableAdaptiveHeaders: preset ? preset === EVERYDAY : !custom && (s.academicTableAdaptiveHeaders === true
       || (s.academicTableAdaptiveHeaders !== false && typeof s.academicTableRepeatHeaders !== 'boolean')),
+    proseBrackets: require('./prose').proseMode(s.proseBrackets),
     academicSkipNotice: s.academicSkipNotice !== false,
     mathReadingLanguage: choice(s.mathReadingLanguage, ['english','chinese','skip'], 'english'),
   };

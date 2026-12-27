@@ -10,7 +10,7 @@ let previewKey = '', lastSelected, lastLevels;
 const headingButtons = new Map();
 function refreshExample() {
   if (!academicBox.open || !current.preferences) return;
-  const p=current.preferences,key=JSON.stringify([p.academicMathMode,p.academicMathStyle,p.academicIntervalStyle,p.academicFunctionStyle,p.academicTableMode,p.academicTableRepeatHeaders,p.academicSkipNotice,p.mathReadingLanguage]);
+  const p=current.preferences,key=JSON.stringify([p.proseBrackets,p.academicMathMode,p.academicMathStyle,p.academicIntervalStyle,p.academicFunctionStyle,p.academicTableMode,p.academicTableRepeatHeaders,p.academicSkipNotice,p.mathReadingLanguage]);
   if(key!==previewKey){previewKey=key;send('academicPreview');}
 }
 academicBox.addEventListener('toggle',refreshExample);
@@ -39,8 +39,8 @@ byId('voice').onclick = () => send('voice');
 byId('setup').onclick = () => send('setup');
 byId('engine').onchange = e => send('engine', { value: e.target.value });
 for (const [id, type] of [['previous', 'previous'], ['next', 'next'], ['backward', 'seekBackward'], ['forward', 'seekForward'], ['configure', 'configure'], ['import-cozy', 'importCozySettings']]) byId(id).onclick = () => send(type);
-for (const name of ['speed', 'volume', 'buffering', 'academicMathMode', 'academicMathStyle', 'academicIntervalStyle', 'academicFunctionStyle', 'quickStart']) byId(name).onchange = e => send('setting', { name, value: ['speed', 'volume'].includes(name) ? Number(e.target.value) : e.target.value });
-for (const name of ['doubleClickRead', 'floatingButton', 'showHeadingLevels', 'academicTableRepeatHeaders']) byId(name).onchange = e => send('setting', { name, value: e.target.checked });
+for (const name of ['catSize','catMotion','floatingButtonStyle','proseBrackets','speed', 'volume', 'buffering', 'academicMathMode', 'academicMathStyle', 'academicIntervalStyle', 'academicFunctionStyle', 'quickStart']) byId(name).onchange = e => send('setting', { name, value: ['catSize','speed', 'volume'].includes(name) ? Number(e.target.value) : e.target.value });
+for (const name of ['catDrag','catSleep','doubleClickRead', 'floatingButton', 'showHeadingLevels', 'academicTableRepeatHeaders']) byId(name).onchange = e => send('setting', { name, value: e.target.checked });
 window.addEventListener('keydown', e => {
   if (e.repeat || e.target.closest('button,input,select,textarea,[contenteditable="true"]')) return;
   if (e.code === 'Space') { e.preventDefault(); pause(); }
@@ -75,8 +75,11 @@ window.addEventListener('message', async e => {
     byId('stop').disabled = !['playing', 'ready', 'paused', 'loading'].includes(m.state);
     byId('read').disabled = byId('from').disabled = !m.file;
     byId('preview').disabled = !m.file;
-    for (const name of ['speed', 'volume', 'buffering', 'academicMathMode', 'academicMathStyle', 'academicIntervalStyle', 'academicFunctionStyle', 'quickStart']) if (document.activeElement !== byId(name)) byId(name).value = String(m.preferences[name]);
+    for (const name of ['catSize','catMotion','floatingButtonStyle','proseBrackets','speed', 'volume', 'buffering', 'academicMathMode', 'academicMathStyle', 'academicIntervalStyle', 'academicFunctionStyle', 'quickStart']) if (document.activeElement !== byId(name)) byId(name).value = String(m.preferences[name]);
     for (const name of ['doubleClickRead', 'floatingButton', 'academicTableRepeatHeaders']) byId(name).checked = m.preferences[name] !== false;
+    byId('cat-options').hidden=m.preferences.floatingButtonStyle!=='cat-full';
+    byId('catDrag').checked=m.preferences.catDrag===true;
+    byId('catSleep').checked=m.preferences.catSleep!==false;
     byId('showHeadingLevels').checked = m.preferences.showHeadingLevels === true;
     byId('previous').disabled = !m.session || m.session.index <= 0 || ['complete', 'idle', 'error'].includes(m.state);
     byId('next').disabled = !m.session || m.session.index >= m.session.total - 1 || ['complete', 'idle', 'error'].includes(m.state);

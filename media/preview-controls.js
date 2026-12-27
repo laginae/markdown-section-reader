@@ -16,6 +16,15 @@ globalThis.MarkdownReaderPreviewControls = ({ content, send, player, clearHeadin
     ['locate','◎','定位朗读位置'],['skipGap','»','跳过间隔'],['exitPractice','×','退出跟读']
   ].map(([action,symbol,label])=>[button(extra,'floating-'+action,symbol,label),action]);
   document.body.append(root);
+  const cat=globalThis.CozyCat;
+  const pin=pos=>{
+    const width=primary.offsetWidth;
+    const x=Math.min(window.innerWidth-width-12,Math.max(Math.min(window.innerWidth-width-12,216),pos.x));
+    root.style.right=Math.max(6,window.innerWidth-width-x-4)+'px';
+    root.style.bottom=Math.min(Math.max(6,window.innerHeight-pos.bottom-4),Math.max(6,window.innerHeight-root.offsetHeight-8))+'px';
+  };
+  cat?.bindPetDrag(primary,pin);
+  window.addEventListener('resize',()=>{if(root.style.right)pin(primary.getBoundingClientRect());});
   let shortcutOrder = '';
   let state = {}, pending = false, pointerSession, lastFeedback = '';
   function paint() {
@@ -26,7 +35,13 @@ globalThis.MarkdownReaderPreviewControls = ({ content, send, player, clearHeadin
     const label = active ? state.state === 'paused' ? '继续朗读' : state.state === 'ready' ? '播放朗读' : '暂停朗读'
       : `从${heading ? '“' + heading.title + '”' : '文档开头'}开始朗读`;
     primary.title = active ? `${label}（空格）` : label; primary.setAttribute('aria-label', label);
-    primary.textContent = active && ['playing', 'loading'].includes(state.state) ? 'Ⅱ' : '▶';
+    const prefs=state.preferences||{};
+    const paused=state.state==='paused' || state.state==='ready';
+    if(primary.dataset.catPhase!=='idle' && state.state==='complete') cat?.finishPet(primary);
+    const phase=!active?'idle':paused?'paused':state.practice?.waiting?'resting':state.state==='loading'?'loading':'playing';
+    const target=cat?.floatingIconTarget(primary,active?prefs.floatingButtonStyle:'standard',phase,prefs)||primary;
+    if(!prefs.catDrag || primary.dataset.cozyCat!=='cat-full') {root.style.right='';root.style.bottom='';}
+    target.textContent = active && ['playing', 'loading'].includes(state.state) ? 'Ⅱ' : '▶';
     primary.disabled = pending || state.state === 'loading' && !state.session;
     extra.hidden = !active;
     back.disabled = forward.disabled = pending || !['playing', 'paused'].includes(state.state);

@@ -15,6 +15,7 @@ function normalizeReadingSettings(input = {}) {
     chunkLimit: Math.floor(number('chunkLimit', 120, 2000, 800)),
     buffering: oneOf('buffering', ['on-demand', 'balanced', 'continuous'], 'continuous'),
     quickStart: oneOf('quickStart', ['off', 'standard', 'rapid'], 'standard'),
+    proseBrackets: require('../vendor/core/src/prose').proseMode(input.proseBrackets),
     academicMathMode: oneOf('academicMathMode', ['smart', 'all', 'skip'], 'smart'),
     academicMathStyle: oneOf('academicMathStyle', ['concise', 'verbose'], 'concise'),
     academicIntervalStyle: oneOf('academicIntervalStyle', ['precise', 'range'], 'precise'),
@@ -35,7 +36,7 @@ function spokenBlock(block, settings) {
   if (block.kind === 'table') {
     speech = clean(formatTableForSpeech(block.headers, block.rows, settings));
   } else speech = clean(block.speechSource ?? block.text);
-  speech = normalizeChunkText(speech);
+  speech = require('../vendor/core/src/prose').proseSpeech(normalizeChunkText(speech), settings);
   // 标题与短正文可以合成同一段音频，保留一句自然停顿。
   if (speech && block.kind === 'heading' && !/[。！？.!?:：;；][”’"')）]*$/.test(speech)) speech += '。';
   return speech;

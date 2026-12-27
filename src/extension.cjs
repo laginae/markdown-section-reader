@@ -52,7 +52,11 @@ function activate(context) {
       nextPractice, practice:p && p.mode!=='off' ? {mode:p.mode,pass:p.mode==='selection'?p.selectionPass:p.pass,
         waiting:p.waiting,canPrevious:session.index>0 && session.preparation.pool.state(String(session.index-1))==='ready'} : null,
       selected: selected?.id, engine: config().get('engine'), controlsCollapsed,
-      preferences: { ...readSettings(), quickActions:[1,2,3].map(i=>{
+      preferences: { ...readSettings(),
+        floatingButtonStyle:config().get('floatingButtonStyle','standard'),
+        catSize:config().get('catSize',64),catMotion:config().get('catMotion','gentle'),
+        catDrag:config().get('catDrag',false),catSleep:config().get('catSleep',true),
+        quickActions:[1,2,3].map(i=>{
         const id=config().get('floatingAction'+i,'off');
         return quickActions.includes(id)?id:'off';
       }), speechTerms: undefined, doubleClickRead: config().get('doubleClickRead', true), floatingButton: config().get('floatingButton', true), showHeadingLevels: config().get('showHeadingLevels', false) },
@@ -91,7 +95,7 @@ function activate(context) {
   function readSettings(overrides = {}) {
     const cfg = config(), values = {};
     for (const name of ['engine', 'systemVoice', 'mimoVoice', 'speed', 'volume', 'chunkLimit', 'buffering', 'quickStart',
-      'academicMathMode', 'academicMathStyle', 'academicIntervalStyle', 'academicFunctionStyle', 'academicTableMode', 'academicTableRepeatHeaders', 'academicSkipNotice', 'mathReadingLanguage', 'speechTermsEnabled', 'speechTerms']) {
+      'proseBrackets','academicMathMode', 'academicMathStyle', 'academicIntervalStyle', 'academicFunctionStyle', 'academicTableMode', 'academicTableRepeatHeaders', 'academicSkipNotice', 'mathReadingLanguage', 'speechTermsEnabled', 'speechTerms']) {
       values[name] = overrides[name] ?? cfg.get(name);
     }
     return normalizeReadingSettings(values);
@@ -275,7 +279,7 @@ function activate(context) {
       const media = vscode.Uri.joinPath(context.extensionUri, 'media'), nonce = randomBytes(24).toString('base64');
       const uri = name => p.webview.asWebviewUri(vscode.Uri.joinPath(media, name));
       p.webview.options = { enableScripts: true, localResourceRoots: [media, ...(target.isUntitled ? [] : [vscode.Uri.joinPath(target.uri, '..')])] };
-      p.webview.html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${p.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src ${p.webview.cspSource}; font-src ${p.webview.cspSource}; media-src blob:;"><link rel="stylesheet" href="${uri('katex/katex.min.css')}"><link rel="stylesheet" href="${uri('preview.css')}"></head><body><header><button id="source">返回 Markdown</button></header><main id="content" tabindex="0" aria-label="朗读预览正文"></main><div id="selection-tools" hidden><button id="copy-reference" type="button">复制提问引用</button><button id="add-chat" type="button" hidden>添加到聊天</button></div><div id="chat-status" role="status" hidden></div><script nonce="${nonce}" src="${uri('player.js')}"></script><script nonce="${nonce}" src="${uri('preview-controls.js')}"></script><script nonce="${nonce}" src="${uri('preview-context.js')}"></script><script nonce="${nonce}" data-mermaid="${uri('renderers/mermaid.js')}" src="${uri('preview.js')}"></script></body></html>`;
+      p.webview.html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${p.webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src ${p.webview.cspSource}; font-src ${p.webview.cspSource}; media-src blob:;"><link rel="stylesheet" href="${uri('katex/katex.min.css')}"><link rel="stylesheet" href="${uri('preview.css')}"></head><body><header><button id="source">返回 Markdown</button></header><main id="content" tabindex="0" aria-label="朗读预览正文"></main><div id="selection-tools" hidden><button id="copy-reference" type="button">复制提问引用</button><button id="add-chat" type="button" hidden>添加到聊天</button></div><div id="chat-status" role="status" hidden></div><script nonce="${nonce}" src="${uri('player.js')}"></script><script nonce="${nonce}" src="${uri('renderers/cat.js')}"></script><script nonce="${nonce}" src="${uri('preview-controls.js')}"></script><script nonce="${nonce}" src="${uri('preview-context.js')}"></script><script nonce="${nonce}" data-mermaid="${uri('renderers/mermaid.js')}" src="${uri('preview.js')}"></script></body></html>`;
       p.webview.onDidReceiveMessage(safe(async m => {
         if (!m || readingPreview !== p) return;
         if (m.type === 'ready') {
@@ -598,7 +602,7 @@ function activate(context) {
       speed: profile.playbackSpeed, volume: profile.playbackVolume, chunkLimit: profile.mimoChunkLimit,
       buffering: Number(profile.onlinePrefetchChunks) === 0 ? 'on-demand' : profile.continuousListening ? 'continuous' : 'balanced',
       quickStart: profile.smartQuickStart === false ? 'off' : profile.rapidQuickStart ? 'rapid' : 'standard',
-      ...Object.fromEntries(['academicMathMode', 'academicMathStyle', 'academicIntervalStyle', 'academicFunctionStyle', 'academicTableMode', 'academicTableRepeatHeaders', 'academicSkipNotice', 'mathReadingLanguage', 'speechTermsEnabled', 'speechTerms'].map(k => [k, profile[k]])) });
+      ...Object.fromEntries(['proseBrackets','academicMathMode', 'academicMathStyle', 'academicIntervalStyle', 'academicFunctionStyle', 'academicTableMode', 'academicTableRepeatHeaders', 'academicSkipNotice', 'mathReadingLanguage', 'speechTermsEnabled', 'speechTerms'].map(k => [k, profile[k]])) });
     // 先确认语音所需密钥可用，再启用对应引擎。
     if (engine === 'mimo') {
       const key = await importObsidianSecret('', profile.mimoSecretName || 'xiaomi-mimo');
@@ -658,10 +662,17 @@ function activate(context) {
       <label>区间读法<select id="academicIntervalStyle"><option value="precise">保留端点条件</option><option value="range">起点到终点</option></select></label>
       <label>简单函数读法<select id="academicFunctionStyle"><option value="of">保留 of：f of x</option><option value="compact">省略 of：f x</option></select></label>
       <label class="check-setting"><input id="academicTableRepeatHeaders" type="checkbox">每行重复表头</label>
+      <label>正文括号<select id="proseBrackets"><option value="natural">自然停顿</option><option value="keep">保留原始标点</option><option value="omit">跳过括号及内容</option></select></label>
       <details id="academic-preview"><summary>实际读法预览（本地文字）</summary><dl></dl></details>
       <label>起播<select id="quickStart"><option value="standard">标准快启</option><option value="rapid">快速起播</option><option value="off">完整片段</option></select></label>
       <label class="check-setting"><input id="doubleClickRead" type="checkbox">双击标题从本节开始朗读</label>
       <label class="check-setting"><input id="floatingButton" type="checkbox">在朗读预览中显示悬浮按钮</label>
+      <label>悬浮按钮样式<select id="floatingButtonStyle"><option value="standard">标准图标</option><option value="cat-static">小橘猫 · 静态</option><option value="cat-animated">小橘猫 · 动态</option><option value="cat-full">全身小橘猫</option></select></label>
+      <div id="cat-options" hidden>
+      <label>小猫大小<select id="catSize"><option value="48">48 px</option><option value="64">64 px</option><option value="80">80 px</option></select></label>
+      <label>动画<select id="catMotion"><option value="off">关闭</option><option value="gentle">轻柔</option><option value="lively">活泼</option></select></label>
+      <label class="check-setting"><input type="checkbox" id="catDrag">允许拖动小猫</label>
+      <label class="check-setting"><input type="checkbox" id="catSleep">暂停 30 秒后休息</label></div>
       <label>附加按钮 1<select id="floatingAction1"><option value="off">不显示</option><option value="previous">上一段</option><option value="next">下一段</option><option value="replay">重听当前小段</option><option value="locate">定位朗读位置</option><option value="skipGap">跳过跟读间隔</option><option value="exitPractice">退出跟读</option></select></label>
       <label>附加按钮 2<select id="floatingAction2"><option value="off">不显示</option><option value="previous">上一段</option><option value="next">下一段</option><option value="replay">重听当前小段</option><option value="locate">定位朗读位置</option><option value="skipGap">跳过跟读间隔</option><option value="exitPractice">退出跟读</option></select></label>
       <label>附加按钮 3<select id="floatingAction3"><option value="off">不显示</option><option value="previous">上一段</option><option value="next">下一段</option><option value="replay">重听当前小段</option><option value="locate">定位朗读位置</option><option value="skipGap">跳过跟读间隔</option><option value="exitPractice">退出跟读</option></select></label>
@@ -707,11 +718,12 @@ function activate(context) {
         if (m.type === 'stop') stop();
         if (['previous', 'next', 'seekBackward', 'seekForward', 'configure', 'importCozySettings'].includes(m.type)) await commands[m.type]?.();
         if (m.type === 'setting') {
-          const allowed = { buffering: ['continuous', 'balanced', 'on-demand'], academicMathMode: ['smart', 'all', 'skip'],
+          const allowed = { proseBrackets:['natural','keep','omit'],floatingButtonStyle:['standard','cat-static','cat-animated','cat-full'],
+            catMotion:['off','gentle','lively'],catSize:[48,64,80],buffering: ['continuous', 'balanced', 'on-demand'], academicMathMode: ['smart', 'all', 'skip'],
             academicMathStyle: ['concise', 'verbose'], academicIntervalStyle: ['precise', 'range'], academicFunctionStyle: ['of', 'compact'], quickStart: ['off', 'standard', 'rapid'] };
           const numeric = m.name === 'speed' && Number.isFinite(m.value) && m.value >= .5 && m.value <= 2
             || m.name === 'volume' && Number.isFinite(m.value) && m.value >= 0 && m.value <= 1;
-          const interaction = ['doubleClickRead', 'floatingButton', 'showHeadingLevels', 'academicTableRepeatHeaders'].includes(m.name) && typeof m.value === 'boolean';
+          const interaction = ['catDrag','catSleep','doubleClickRead', 'floatingButton', 'showHeadingLevels', 'academicTableRepeatHeaders'].includes(m.name) && typeof m.value === 'boolean';
           const floating=['floatingAction1','floatingAction2','floatingAction3'].includes(m.name) && quickActions.includes(m.value);
           if (numeric || interaction || floating || (Object.hasOwn(allowed,m.name) && allowed[m.name].includes(m.value))) await config().update(m.name, m.value, vscode.ConfigurationTarget.Global);
         }
@@ -748,7 +760,7 @@ function activate(context) {
     vscode.workspace.onDidCloseTextDocument(d => { if (d === previewDoc) readingPreview?.dispose(); if (d === doc) { stop('文档已关闭。'); doc = undefined; parsed = undefined; selected = undefined; revision++; update(); } }),
     vscode.workspace.onDidChangeConfiguration(e => {
       if (!e.affectsConfiguration('mdReader')) return;
-      const live = ['speed', 'volume', 'follow', 'doubleClickRead', 'floatingButton', 'showHeadingLevels','floatingAction1','floatingAction2','floatingAction3'];
+      const live = ['catDrag','catSleep','catMotion','catSize','floatingButtonStyle','speed', 'volume', 'follow', 'doubleClickRead', 'floatingButton', 'showHeadingLevels','floatingAction1','floatingAction2','floatingAction3'];
       const restart = Object.keys(context.extension.packageJSON.contributes.configuration.properties)
         .some(key => !live.includes(key.slice('mdReader.'.length)) && e.affectsConfiguration(key));
       if (restart && (session || state === 'loading')) stop('朗读设置已更改，请重新开始。');

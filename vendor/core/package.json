@@ -1,6 +1,6 @@
 {
   "name": "@laginae/note-reader-core",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Platform-neutral reading algorithms shared by Note and PDF Voice Reader plugins.",
   "license": "MIT",
   "main": "index.js",
@@ -23,6 +23,8 @@
     "./pdf-heading-hierarchy": "./src/pdf-heading-hierarchy.js",
     "./playback-queue": "./src/playback-queue.js",
     "./pronunciation": "./src/pronunciation.js",
+    "./prose": "./src/prose.js",
+    "./speech-catalog": "./src/speech-catalog.js",
     "./practice": "./src/practice.js",
     "./reading-position": "./src/reading-position.js",
     "./audio-checkpoint": "./src/audio-checkpoint.js",

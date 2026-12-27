@@ -2,7 +2,7 @@
   "name": "markdown-section-reader",
   "displayName": "Markdown 目录与朗读",
   "description": "Cozy 朗读核心：Markdown 目录、公式读法、连续播放、原文高亮和原生聊天引用。",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "publisher": "local-tools",
   "license": "MIT",
   "engines": {
@@ -368,6 +368,34 @@
           "default": true,
           "scope": "application",
           "description": "双击目录或朗读预览中的标题，从该节开始朗读。正文双击仍用于选词。"
+        },
+        "mdReader.proseBrackets": {
+          "type": "string", "scope": "application", "default": "natural",
+          "enum": ["natural", "keep", "omit"],
+          "enumDescriptions": ["自然停顿", "保留原始标点", "跳过括号及内容"],
+          "description": "正文括号读法。跳过括号内容可能遗漏重要条件。"
+        },
+        "mdReader.floatingButtonStyle": {
+          "type": "string", "scope": "application", "default": "standard",
+          "enum": ["standard", "cat-static", "cat-animated", "cat-full"],
+          "enumDescriptions": ["标准图标", "小橘猫 · 静态", "小橘猫 · 动态", "全身小橘猫"],
+          "description": "朗读预览中的悬浮按钮样式。"
+        },
+        "mdReader.catMotion": {
+          "type": "string", "scope": "application", "default": "gentle",
+          "enum": ["off", "gentle", "lively"], "description": "全身小猫动画。"
+        },
+        "mdReader.catSize": {
+          "type": "number", "scope": "application", "default": 64,
+          "enum": [48, 64, 80], "description": "全身小猫尺寸（像素）。"
+        },
+        "mdReader.catDrag": {
+          "type": "boolean", "scope": "application", "default": false,
+          "description": "允许在当前预览中拖动小猫。"
+        },
+        "mdReader.catSleep": {
+          "type": "boolean", "scope": "application", "default": true,
+          "description": "暂停 30 秒后休息。"
         },
         "mdReader.floatingButton": {
           "type": "boolean",

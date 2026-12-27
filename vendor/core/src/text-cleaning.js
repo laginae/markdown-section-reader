@@ -278,6 +278,7 @@ function sanitizeTextForSpeech(text, options = {}) {
   value = value.replace(options.academicCitations ? /[ \t]+([，。、；：！？,.])/g : /\s+([，。、；：！？,.])/g, '$1');
   value = value.replace(options.academicCitations ? /([，。、；：！？])[ \t]+/g : /([，。、；：！？])\s+/g, '$1');
 
+  if (options.academicCitations || options.proseBrackets) value = require('./prose').proseSpeech(value,options);
   return value
     .split('\n')
     .map((line) => line.trim())

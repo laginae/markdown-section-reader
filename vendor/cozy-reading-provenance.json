@@ -1,12 +1,12 @@
 {
-  "version": "2.4.0",
-  "sourceCommit": "27d3d3373a2522a55a201c99ec316519297f55bc",
-  "coreVersion": "0.6.0",
-  "coreCommit": "b725450c7a7cec989fcb27fe473ff4f2d7f34e38",
+  "version": "2.6.0",
+  "sourceCommit": "01a11f4d9ec83a8a13d3de9705497fd068f37f81",
+  "coreVersion": "0.7.0",
+  "coreCommit": "b6bf0b34330e203930ad7c9fe929562fc95a4de5",
   "coreFiles": [
     {
       "file": "src/academic-preview.js",
-      "sha256": "34d8b1933a25113dd418ea798f7e9ab2a952e526eeff2bc0d285a9b7d9a14b14"
+      "sha256": "9ee3729bc40b02f80169a7655d663e83980ce2e025245cc41e390753c63750a8"
     },
     {
       "file": "src/academic-speech.js",
@@ -69,16 +69,24 @@
       "sha256": "72d80d2707f798b03494177113c4b67c503e3fe7e337dc5063a4b187031df681"
     },
     {
+      "file": "src/prose.js",
+      "sha256": "7d7262e40aa6b5078e5b605c785c6a9c97b8709f8c547183bdc6f329e9206255"
+    },
+    {
       "file": "src/reading-position.js",
       "sha256": "0afae464ca9cc1688f8f30999de830b72e3e4d10938edfb7986aa2f721461653"
     },
     {
       "file": "src/reading-profiles.js",
-      "sha256": "17414e62f8b34e886971c33adba273b380862e9f360d12c652c2c5b6178b4f73"
+      "sha256": "c0a8f4b327b0586b9c73b7279864f316efe8f6403db5fc75b027b8659f59c707"
     },
     {
       "file": "src/semantic-chunker.js",
       "sha256": "f2d059060c8205beb5ed9114c1defaa48c39990538df98b67969cf147d0c0c00"
+    },
+    {
+      "file": "src/speech-catalog.js",
+      "sha256": "648cfcf30c52ec22723ecc3ef686eac4df273e929536e474730fc2e2edb48b1c"
     },
     {
       "file": "src/structured-math.js",
@@ -90,7 +98,7 @@
     },
     {
       "file": "src/text-cleaning.js",
-      "sha256": "123a0ad3cdeb59613590802179d951e8e3edabf6768e510d11a30034fc6ce887"
+      "sha256": "8c512438b35d02c7ada70f101514cd1cbdee50c5f4e1a509bcdd61882d13ceb1"
     },
     {
       "file": "test/math-golden-fixtures.cjs",
@@ -102,11 +110,11 @@
     },
     {
       "file": "index.js",
-      "sha256": "bc9656e8519b165f219593a75d819edab5a524031bfbe7a4308fa993ec8df9b4"
+      "sha256": "457d74efa595754f86b6a6148d4381b31f0935ed072c45f715e90e46b9c9ab19"
     },
     {
       "file": "package.json",
-      "sha256": "e9b5ce922579187b153115bd43df77af9865460cd4e48234914973a687ba925e"
+      "sha256": "c9a76edb7488ecc58d316f8c692731c44dc9c564095a7f47f96dacc12f0ad9fb"
     },
     {
       "file": "LICENSE",
@@ -205,6 +213,12 @@
       "file": "listening-comfort.js",
       "sourceSha256": "eefb3235021d69d7b790e90f6a20d64bf1ffd6f3e38ab6fded1216c31d3561a0",
       "vendoredSha256": "eefb3235021d69d7b790e90f6a20d64bf1ffd6f3e38ab6fded1216c31d3561a0",
+      "adaptation": null
+    },
+    {
+      "file": "cat-button.js",
+      "sourceSha256": "e6db230770600bd38e0f4667128e277765629f6618cf3e17c854f43ea071594c",
+      "vendoredSha256": "e6db230770600bd38e0f4667128e277765629f6618cf3e17c854f43ea071594c",
       "adaptation": null
     }
   ]

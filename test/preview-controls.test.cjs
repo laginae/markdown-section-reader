@@ -7,6 +7,7 @@ function fixture(t) {
   const dom = new JSDOM('<main><h2 data-heading="17">章节标题 <a href="#">链接</a></h2><p>普通正文双击选词</p></main>', { runScripts: 'outside-only' });
   t.after(() => dom.window.close());
   const { window: win } = dom, content = win.document.querySelector('main'), messages = [], calls = { prime: 0, resume: 0, clear: 0 };
+  win.CozyCat=require('../vendor/cozy/cat-button.js');
   win.eval(source('preview-controls.js'));
   const controls = win.MarkdownReaderPreviewControls({ content, send: (type, data) => messages.push({type, ...data}),
     player: { prime: () => calls.prime++, resume: () => calls.resume++ }, clearHeadingSelection: () => calls.clear++ });
@@ -111,6 +112,22 @@ test('悬浮开关即时隐藏，再开启时保留当前播放会话', t => {
   f.state.preferences.floatingButton=true; f.update({}); assert.equal(f.el('floating-reader').hidden,false);
   assert.equal(f.state.session.id,9); assert.match(f.el('floating-toggle').title,/暂停/);
 });
+test('the optional pet reuses the active button and returns to the original control after stop',t=>{
+  const f=fixture(t);
+  const primary=f.el('floating-toggle');
+  Object.assign(f.state.preferences,{floatingButtonStyle:'cat-full',catSize:48,catMotion:'lively'});
+  f.update({state:'playing',session:{id:5}});
+  const portrait=primary.querySelector('.cozy-pet');
+  assert.ok(portrait);
+  assert.equal(primary.style.getPropertyValue('--cozy-pet-size'),'48px');
+  f.update({state:'paused'});
+  assert.equal(primary.dataset.catPhase,'paused');
+  assert.equal(primary.querySelector('.cozy-pet'),portrait);
+  assert.match(primary.getAttribute('aria-label'),/继续/);
+  f.update({state:'idle',session:null});
+  assert.equal(f.el('floating-toggle'),primary);
+  assert.equal(primary.querySelector('.cozy-pet'),null);
+});
 test('optional preview actions remain hidden by default and follow the current session',t=>{
   const f=fixture(t);
   f.update({state:'playing',session:{id:9,index:1,total:4}});
@@ -123,7 +140,7 @@ test('optional preview actions remain hidden by default and follow the current s
   assert.equal(f.el('floating-skipGap').disabled,true);
 });
 test('目录双击沿用当前章节与播放入口，关闭开关后单击和双击均保留导航', t => {
-  const ids = ['floatingAction1','floatingAction2','floatingAction3','practice-mode','practice-gap','practice-tools','practice-count','practice-live',
+  const ids = ['proseBrackets','cat-options','catSize','catSleep','catDrag','catMotion','floatingButtonStyle','floatingAction1','floatingAction2','floatingAction3','practice-mode','practice-gap','practice-tools','practice-count','practice-live',
     'spoken-preview','read-selection','text-section','text-selection','practice-skip','practice-exit','file','status','engine','pause','stop','read','from','preview','speed','volume','buffering','academicMathMode','academicMathStyle','academicIntervalStyle','academicFunctionStyle','academicTableRepeatHeaders','quickStart','doubleClickRead','floatingButton','showHeadingLevels','previous','next','backward','forward','controls','collapse','compact-playback','compact-pause','compact-stop','compact-status','notice','outline','voice','setup','configure','import-cozy'];
   const dom=new JSDOM(ids.map(id=>`<${id==='outline'?'main':id==='engine'?'select':'button'} id="${id}"></${id==='outline'?'main':id==='engine'?'select':'button'}>`).join(''),{runScripts:'outside-only'});
   dom.window.document.body.insertAdjacentHTML('beforeend','<details id="academic-preview"><summary>Preview</summary><dl></dl></details>');
