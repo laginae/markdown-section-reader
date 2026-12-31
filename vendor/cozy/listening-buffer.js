@@ -40,6 +40,7 @@ function partSeconds(session, index, part, text, speed = 1) {
 function planListeningBuffer({ session, adjacent, parts, playbackRate = 1, synthesisSpeed = 1,
   currentTime = 0, currentDuration, latencies = [] }) {
   if (!session.prefetchChunks || session.kind === 'audio-export') return [];
+  if (session.bufferMode === 'on-demand') return [];
   let cursor = { index: session.prefetchBaseIndex, part: session.currentPartIndex || 0 };
   if (!Number.isInteger(cursor.index)) return [];
   if (session.bufferMode !== 'continuous') {
@@ -67,8 +68,9 @@ function planListeningBuffer({ session, adjacent, parts, playbackRate = 1, synth
       }
     }
     const text = parts(session, cursor.index)[cursor.part] || '';
-    const speech = session.audioSpeechParts?.[cursor.index]?.[cursor.part] || text;
-    if (chars + speech.length > MAX_FUTURE_CHARS) break;
+    const speech = session.audioSpeechParts?.[cursor.index]?.[cursor.part] ?? text;
+    // Never skip over a part that won't fit or resize an existing plan.
+    if (!speech || chars + speech.length > MAX_FUTURE_CHARS) break;
     chars += speech.length; result.push(cursor);
     coverage += partSeconds(session, cursor.index, cursor.part, text, synthesisSpeed) / rate;
   }

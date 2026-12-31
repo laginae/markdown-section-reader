@@ -72,8 +72,10 @@ function cancelled() {
 // among queued requests. Already-sent operations keep their slot until settled.
 class PreparationPool {
   constructor({ concurrency = 2, maxEntries = 64, maxBytes = 16 * 1024 * 1024,
-    sizeOf = value => value?.arrayBuffer?.byteLength || 0, timings = new PlaybackTimings() } = {}) {
+    sizeOf = value => value?.byteLength || value?.arrayBuffer?.byteLength || 0, onEvict, timings = new PlaybackTimings() } = {}) {
     this.limit = Math.max(1, Math.min(2, concurrency));
+    this.normalLimit = this.limit;
+    this.onEvict = onEvict;
     this.maxEntries = maxEntries;
     this.maxBytes = maxBytes;
     this.sizeOf = sizeOf;
@@ -95,11 +97,14 @@ class PreparationPool {
   }
   retainBackground(keys) {
     const keep = new Set(keys);
+    this.retained = keep;
     for (const entry of this.entries.values()) {
       if (entry.background && entry.state === 'queued' && !keep.has(entry.key)) this.drop(entry);
     }
+    if (this.bytes > this.maxBytes || this.entries.size > this.maxEntries) this.trim();
   }
   select(key) {
+    this.playing = key;
     for (const entry of this.entries.values()) {
       if (entry.state === 'queued' && entry.key !== key) this.drop(entry);
     }
@@ -115,13 +120,19 @@ class PreparationPool {
   drop(entry) {
     if (this.entries.get(entry.key) !== entry) return;
     this.entries.delete(entry.key);
-    if (entry.state === 'ready') this.bytes -= entry.bytes;
+    if (entry.state === 'ready') {
+      this.bytes -= entry.bytes;
+      this.onEvict?.(entry.value);
+    }
     if (entry.state === 'queued') {
       entry.reject(cancelled());
       this.timings.count('discardedQueued');
     }
   }
   clear() {
+    this.playing = null;
+    this.retained = null;
+    this.limit = this.normalLimit;
     clearTimeout(this.cooldownTimer); this.cooldownTimer = null;
     this.cooldownUntil = 0; this.backgroundFailures.clear();
     for (const entry of this.entries.values()) this.drop(entry);
@@ -160,6 +171,7 @@ class PreparationPool {
       }
       return;
     }
+    if (this.cooldownUntil) { this.cooldownUntil = 0; this.limit = this.normalLimit; }
     while (this.active.size < this.limit) {
       const queued = [...this.entries.values()].filter(eligible);
       const entry = queued.find(entry => !entry.background)
@@ -177,6 +189,7 @@ class PreparationPool {
       }).then(value => {
         this.timings.record('prepare', this.timings.now() - started);
         entry.state = 'ready';
+        entry.value = value;
         entry.bytes = Math.max(0, Number(this.sizeOf(value)) || 0);
         if (this.entries.get(entry.key) === entry) {
           this.bytes += entry.bytes;
@@ -195,10 +208,14 @@ class PreparationPool {
     }
   }
   trim() {
-    let ready = [...this.entries.values()].filter(entry => entry.state === 'ready');
-    while (ready.length > this.maxEntries || this.bytes > this.maxBytes) {
-      const entry = ready.shift();
-      if (!entry) break;
+    const ready = [...this.entries.values()].filter(entry => entry.state === 'ready');
+    let count = ready.length;
+    for (const entry of ready) {
+      if (count <= this.maxEntries && this.bytes <= this.maxBytes) break;
+      // Never evict the playing or already-paid next parts: polling would
+      // request them repeatedly. The bound applies to replay history.
+      if (this.playing === entry.key || this.retained?.has(entry.key)) continue;
+      count--;
       this.drop(entry);
       this.timings.count('evicted');
     }

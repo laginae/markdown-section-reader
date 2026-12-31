@@ -72,3 +72,36 @@ test('后台失败不会在定时预取中反复请求，轮到该段时明确�
   for(let i=0;i<10;i++) prep.prefetch(0);
   await tick(); assert.equal(calls,1); await assert.rejects(prep.get(1),/供应商拒绝/); assert.equal(calls,1); abort.abort();
 });
+
+test('取消后即使合成器忽略信号也不再发送排队正文、交付或缓存迟到音频', async () => {
+  for (const cancel of ['abort', 'dispose']) {
+    const abort = new AbortController(), cache = new AudioCache(), pending = [], prepared = [];
+    const prep = new AudioPreparation({ queue: [0, 1, 2, 3].map(i => ({ text: '示例' + i })),
+      settings: { engine: 'mimo', buffering: 'continuous', speed: 1 }, key: 'fictional', cache,
+      signal: abort.signal, onPrepared: item => prepared.push(item),
+      synthesize: (text, settings, signal) => new Promise(resolve => pending.push({ signal, resolve })) });
+    const first = prep.get(0); prep.prefetch(0); await tick();
+    assert.equal(pending.length, 2);
+    if (cancel === 'abort') abort.abort(); else prep.dispose();
+    assert.equal(prep.key, undefined);
+    for (const job of pending) { assert.ok(job.signal.aborted); job.resolve(audio(1)); }
+    await assert.rejects(first, { name: 'AbortError' }); await tick();
+    assert.equal(pending.length, 2); assert.deepEqual(prepared, []);
+    assert.equal(cache.bytes, 0); assert.equal(prep.pool.entries.size, 0);
+    assert.deepEqual(prep.durations, {});
+  }
+});
+
+test('合成启动前取消不发送；迟到限流错误不再启动等待计时器', async () => {
+  const abort = new AbortController();
+  let reject;
+  const prep = new AudioPreparation({ queue: [{ text: '示例一' }, { text: '示例二' }],
+    settings: { engine: 'mimo' }, signal: abort.signal,
+    synthesize: () => new Promise((_, fail) => { reject = fail; }) });
+  const first = prep.get(0); await tick();
+  const second = prep.get(1);
+  abort.abort(); reject(Object.assign(new Error('模拟限流'), { status: 429 }));
+  await assert.rejects(first, { name: 'AbortError' });
+  await assert.rejects(second, { name: 'AbortError' });
+  assert.equal(prep.pool.cooldownUntil, 0);
+});

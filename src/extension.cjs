@@ -7,14 +7,25 @@ const { Practice } = require('../vendor/core/src/practice');
 const quickActions=['off','previous','next','replay','locate','skipGap','exitPractice'];
 const { planSelection, makeReadingPlan, normalizeReadingSettings, academicPreview } = require('./speech-plan.cjs');
 const { AudioPreparation, AudioCache } = require('./audio-preparation.cjs');
-const { synthesize, listSystemVoices, importObsidianSecret, readObsidianSpeechPreferences } = require('./speech.cjs');
+const { createSpeechService, listSystemVoices, importObsidianSecret, readObsidianSpeechPreferences } = require('./speech.cjs');
 const { buildPreview } = require('./preview.cjs');
 const { resolveReference, nativeCodeSelection, selectionText, clipboardReference } = require('./selection-reference.cjs');
 const { nativeChatCapability, addQoderSelection } = require('./native-chat.cjs');
 const { resolveReadingPosition } = require('./reading-position.cjs');
 
+const mimoKeyName = 'mimo-api-key';
+let disposeActive;
+function deactivate() {
+  const dispose = disposeActive;
+  disposeActive = undefined;
+  return dispose?.();
+}
+
 function activate(context) {
   let view, panel, ready = false, doc, parsed, selected, session, serial = 0, revision = 0;
+  let pendingStart, disposed = false, keyRevision = 0, writingKey = false, mimoKeyConfigured;
+  const speech = createSpeechService();
+  const voiceAbort = new AbortController();
   let state = 'idle', detail = '打开 Markdown 文档开始使用。', voiceCache, voiceRequest;
   let nextPractice;
   let controlsCollapsed = context.globalState.get('controlsCollapsed', false);
@@ -37,7 +48,7 @@ function activate(context) {
   const now = () => globalThis.performance?.now?.() ?? Date.now();
   function systemVoices(refresh = false) {
     if (voiceCache && !refresh) return Promise.resolve(voiceCache);
-    if (!voiceRequest) voiceRequest = Promise.resolve().then(() => listSystemVoices())
+    if (!voiceRequest) voiceRequest = Promise.resolve().then(() => listSystemVoices({ signal: voiceAbort.signal }))
       .then(voices => (voiceCache = voices)).finally(() => { voiceRequest = undefined; });
     return voiceRequest;
   }
@@ -48,7 +59,7 @@ function activate(context) {
   const postPlayback = m => session?.surface === 'preview' ? readingPreview?.webview.postMessage(m) : post(m);
   function snapshot() {
     const p=session && !session.abort.signal.aborted && session.practice;
-    return { state, detail, revision,
+    return { state, detail, revision, mimoKeyConfigured,
       nextPractice, practice:p && p.mode!=='off' ? {mode:p.mode,pass:p.mode==='selection'?p.selectionPass:p.pass,
         waiting:p.waiting,canPrevious:session.index>0 && session.preparation.pool.state(String(session.index-1))==='ready'} : null,
       selected: selected?.id, engine: config().get('engine'), controlsCollapsed,
@@ -89,7 +100,7 @@ function activate(context) {
     }
   }
   function stop(message = '已停止朗读。') {
-    serial++; clearTimeout(session?.startTimer); session?.abort.abort(); session = undefined;
+    serial++; pendingStart = undefined; clearTimeout(session?.startTimer); session?.abort.abort(); session = undefined;
     state = 'idle'; detail = message; post({ type: 'stop' }); readingPreview?.webview.postMessage({ type: 'stop' }); clearHighlight(); event('stop'); update();
   }
   function readSettings(overrides = {}) {
@@ -186,12 +197,14 @@ function activate(context) {
     previewReadContext = value;
   }
   async function readFromPreviewSelection(menuContext) {
+    const attempt = serial, credentials = keyRevision;
     const source = previewDoc, p = readingPreview;
     const requestId = menuContext?.mdReaderReadContextId;
     if (menuContext?.webview !== 'mdReader.preview' || typeof requestId !== 'string' || !source || source.isClosed || !p) throw new Error('请在朗读预览正文中右键选择朗读起点。');
     // 等待右键快照到达，不依赖原生菜单夺取焦点后的浏览器选区。
     const until = Date.now() + 500;
     while (previewReadContext?.requestId !== requestId && Date.now() < until && readingPreview === p) await new Promise(resolve => setTimeout(resolve, 20));
+    if (disposed || attempt !== serial || (credentials !== keyRevision && config().get('engine') === 'mimo')) return;
     const chosen = previewReadContext;
     if (readingPreview !== p || previewDoc !== source || source.isClosed || !chosen || chosen.requestId !== requestId
       || chosen.source !== source || source.version !== chosen.version || chosen.renderId !== previewRenderId || menuContext.mdReaderReadRenderId !== chosen.renderId) throw new Error('朗读起点已失效，请重新右键选择。');
@@ -340,7 +353,7 @@ function activate(context) {
         if (m.type === 'link' && typeof m.href === 'string' && /^https?:\/\//i.test(m.href)) await vscode.env.openExternal(vscode.Uri.parse(m.href));
       }), undefined, context.subscriptions);
       p.onDidChangeViewState(() => { if (p.active) { usePreviewDocument(); previewContent(); } }, undefined, context.subscriptions);
-      p.onDidDispose(() => { if (readingPreview === p) { if (session?.surface === 'preview') stop('朗读预览已关闭。'); readingPreview = undefined; previewDoc = undefined; previewReady = false; previewFeedback = {}; previewReadContext = undefined; previewParsed = undefined; renderedPreviewDoc = undefined; renderedPreviewVersion = undefined; update(); } }, undefined, context.subscriptions);
+      p.onDidDispose(() => { if (readingPreview === p) { if ((session || pendingStart)?.surface === 'preview') stop('朗读预览已关闭。'); readingPreview = undefined; previewDoc = undefined; previewReady = false; previewFeedback = {}; previewReadContext = undefined; previewParsed = undefined; renderedPreviewDoc = undefined; renderedPreviewVersion = undefined; update(); } }, undefined, context.subscriptions);
     }
     readingPreview.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media'), ...(target.isUntitled ? [] : [vscode.Uri.joinPath(target.uri, '..')])] };
     previewContent(); event('previewOpened'); update();
@@ -381,7 +394,7 @@ function activate(context) {
     state = s.paused ? 'paused' : 'loading'; detail = s.paused ? '已暂停。' : `正在准备第 ${s.queue[index].segment + 1} / ${s.segmentCount} 段…`; clearHighlight(); update();
     try {
       const pending = s.preparation.get(index);
-      if (s.practice.mode==='off' && !s.practice.cacheOnly) s.preparation.prefetch(index);
+      if (s.practice.mode==='off' && !s.practice.cacheOnly && s.stopAfterSegment == null) s.preparation.prefetch(index);
       const result = await pending;
       if (session !== s || s.abort.signal.aborted || generation !== s.generation) return;
       s.duration = result.duration; s.pendingAudio = result; s.currentAudio = result;
@@ -412,7 +425,7 @@ function activate(context) {
     else if (s.pendingAudio) playPrepared(s);
     else if (s.audioSent) { postPlayback({ type: 'resume' }); }
     else { state = 'loading'; detail = '正在准备音频…'; update(); }
-    if (!s.paused && s.practice.mode==='off' && !s.practice.cacheOnly) s.preparation.prefetch(s.index, s.time, s.duration);
+    if (!s.paused && s.practice.mode==='off' && !s.practice.cacheOnly && s.stopAfterSegment == null) s.preparation.prefetch(s.index, s.time, s.duration);
   }
   function movePart(delta) {
     const s = session;
@@ -451,6 +464,11 @@ function activate(context) {
     update();
   }
   async function finishUnit(s) {
+    if (s.sleep?.check()) return;
+    if (s.stopAfterSegment != null && s.queue[s.index + 1]?.segment !== s.stopAfterSegment) {
+      stop('已读完当前段。');
+      return;
+    }
     const generation=s.generation, p=s.practice;
     const current=()=>session===s && generation===s.generation && !s.abort.signal.aborted;
     const changed=()=>{
@@ -491,10 +509,12 @@ function activate(context) {
     return candidates.length===1?candidates[0]:undefined;
   }
   function fail(message) {
+    pendingStart = undefined;
     session?.abort.abort(); clearTimeout(session?.startTimer); postPlayback({ type: 'stop' });
     state = 'error'; detail = message || '朗读失败。'; clearHighlight(); event('error', { message: detail }); update();
   }
   async function startReading(mode = 'section', id, overrides = {}, surface = 'reader', position) {
+    if (disposed) return;
     const started = now();
     const h = position && parsed ? { ...sectionAt(parsed, position.from), from: position.from, to: parsed.length } : findSection(id), source = doc;
     if (!h || !source || !parsed) return;
@@ -507,6 +527,7 @@ function activate(context) {
     const sourceParsed = parsed, sourceVersion = source.version;
     stop('正在准备朗读…');
     const attempt = serial;
+    pendingStart = { engine: overrides.engine ?? config().get('engine'), surface };
     state = 'loading'; update();
     const current = () => attempt === serial && source === doc && !source.isClosed && source.version === sourceVersion;
     try {
@@ -517,11 +538,16 @@ function activate(context) {
       const plan = selectedPlan || makeReadingPlan(sourceParsed,h,mode,{...readSettings(overrides),practice},position);
       const preparationMilliseconds = now() - planningStarted;
       const { settings, queue, segmentCount } = plan;
-      if (!queue.length) { state = 'idle'; detail = position ? '该位置之后没有可朗读的正文。' : '所选章节没有可朗读的正文。'; update(); return; }
+      if (!queue.length) { pendingStart = undefined; state = 'idle'; detail = position ? '该位置之后没有可朗读的正文。' : '所选章节没有可朗读的正文。'; update(); return; }
       let key;
       if (settings.engine === 'mimo') {
-        key = await context.secrets.get('mimo-api-key');
-        if (!key) throw new Error('请先设置或从 Obsidian 导入 MiMo 密钥。');
+        pendingStart.engine = 'mimo';
+        if (writingKey) throw new Error('MiMo 密钥正在更新，请稍后重新朗读。');
+        try { key = await context.secrets.get(mimoKeyName); }
+        catch { throw new Error('无法读取 IDE 中的 MiMo 密钥。'); }
+        if (!current()) return;
+        mimoKeyConfigured = !!key?.trim();
+        if (!mimoKeyConfigured) throw new Error('请先设置或从 Obsidian 导入 MiMo 密钥。');
       } else {
         const voices = await systemVoices();
         settings.voices = voices;
@@ -531,14 +557,16 @@ function activate(context) {
       const liveSettings = readSettings(overrides);
       settings.speed = liveSettings.speed; settings.volume = liveSettings.volume;
       selected = position ? sectionAt(sourceParsed, h.from) : h;
-      session = { id: attempt, index: 0, practice, queue, settings, key, segmentCount, surface, generation: 0, paused: false, abort: new AbortController(), document: source,
+      pendingStart = undefined;
+      session = { id: attempt, index: 0, practice, queue, settings, segmentCount, surface, generation: 0, paused: false, abort: new AbortController(), document: source,
         version: source.version, mode, from: selectedPlan?.from ?? h.from, to: selectedPlan?.to ?? (mode === 'from' ? source.getText().length : h.to) };
       const s = session;
       s.abort.signal.addEventListener('abort',()=>{
+        s.sleep?.cancel();
         practice.interrupt();
         s.currentAudio=s.pendingAudio=undefined;
       },{once:true});
-      s.preparation = new AudioPreparation({ queue, settings, key, signal: s.abort.signal, synthesize, cache: audioCache,
+      s.preparation = new AudioPreparation({ queue, settings, key, signal: s.abort.signal, synthesize: speech.synthesize, cache: audioCache,
         onPrepared: ({ index, result, cached, milliseconds }) => {
           if (session === s) event('synthesized', { id: s.id, index, engine: settings.engine, duration: result.duration, bytes: result.audio.length, cached, milliseconds });
         } });
@@ -560,13 +588,13 @@ function activate(context) {
       }
       state = 'playing'; detail = `正在朗读第 ${s.queue[s.index].segment + 1} / ${s.segmentCount} 段`;
       mark(); event('playing', { id: s.id, index: s.index, from: s.queue[s.index].from, to: s.queue[s.index].to }); update();
-      if (s.practice.mode==='off' && !s.practice.cacheOnly) s.preparation.prefetch(s.index, s.time, s.duration);
+      if (s.practice.mode==='off' && !s.practice.cacheOnly && s.stopAfterSegment == null) s.preparation.prefetch(s.index, s.time, s.duration);
     } else if (m.type === 'paused' && s.paused) {
       if (Number.isFinite(m.time) && m.time >= 0 && m.time <= s.duration + 1) s.time = m.time;
       state = 'paused'; detail = '已暂停'; event('paused'); mark(); update();
     }
     else if (m.type === 'time' && Number.isFinite(m.time) && m.time >= 0 && m.time <= s.duration + 1) {
-      s.time = m.time; if (state === 'playing' && s.practice.mode==='off' && !s.practice.cacheOnly) s.preparation.prefetch(s.index, s.time, s.duration);
+      s.time = m.time; if (state === 'playing' && s.practice.mode==='off' && !s.practice.cacheOnly && s.stopAfterSegment == null) s.preparation.prefetch(s.index, s.time, s.duration);
     }
     else if (m.type === 'ended' && ['playing', 'paused'].includes(state)) {
       event('ended', { id: s.id, index: s.index, time: m.time });
@@ -577,7 +605,10 @@ function activate(context) {
       clearTimeout(s.startTimer); state = 'ready'; detail = '语音已准备好，点击“播放”开始。'; event('awaitingUserPlayback'); update();
     } else if (m.type === 'audioError') { event('audioFailure', { name: String(m.name || '').slice(0, 60), code: m.code }); fail('音频播放失败，请重新开始朗读。'); }
   }
-  const safe = fn => (...args) => Promise.resolve().then(() => fn(...args)).catch(e => { vscode.window.showErrorMessage(e.message || '操作失败'); });
+  const safe = fn => async (...args) => {
+    if (disposed) return;
+    try { return await fn(...args); } catch (e) { vscode.window.showErrorMessage(e.message || '操作失败'); }
+  };
   async function chooseVoice() {
     if (config().get('engine') === 'mimo') {
       const value = await vscode.window.showQuickPick(['冰糖', '茉莉', '苏打', '白桦', 'Dean', 'Milo', 'Mia', 'Chloe'], { title: '选择 MiMo 音色' });
@@ -588,13 +619,38 @@ function activate(context) {
       if (item) await config().update('systemVoice', item.label, vscode.ConfigurationTarget.Global);
     }
   }
+  // 只在用户明确发起线上朗读时读取密钥。外部更改只让旧任务失效，不触发读取或重试。
+  function invalidateMimoKey() {
+    keyRevision++;
+    mimoKeyConfigured = undefined;
+    audioCache.clear('mimo');
+    if (session?.settings.engine === 'mimo' || pendingStart?.engine === 'mimo') {
+      stop('MiMo 密钥已更改，请重新开始朗读。');
+    } else update();
+  }
+  async function changeMimoKey(value, expectedRevision) {
+    if (disposed || writingKey || expectedRevision !== keyRevision) throw new Error('MiMo 密钥操作已失效，请重试。');
+    writingKey = true;
+    try {
+      invalidateMimoKey();
+      if (value === undefined) await context.secrets.delete(mimoKeyName);
+      else await context.secrets.store(mimoKeyName, value);
+      mimoKeyConfigured = value !== undefined;
+    } catch { throw new Error('无法更新 IDE 中的 MiMo 密钥。'); }
+    finally { writingKey = false; if (!disposed) update(); }
+  }
+  if (context.secrets.onDidChange) context.subscriptions.push(context.secrets.onDidChange(e => {
+    if (!disposed && e.key === mimoKeyName) invalidateMimoKey();
+  }));
   async function importKey(vault) {
+    const expectedRevision = keyRevision;
     const key = await importObsidianSecret(typeof vault === 'string' ? vault : '');
-    await context.secrets.store('mimo-api-key', key);
+    await changeMimoKey(key, expectedRevision);
     vscode.window.showInformationMessage('MiMo 密钥已从 Obsidian 导入并存入当前 IDE 的密钥库。');
     event('credentialImported');
   }
   async function importCozySettings() {
+    const expectedRevision = keyRevision;
     const profile = await readObsidianSpeechPreferences();
     const engine = profile.speechEngine === 'mimo-tts' ? 'mimo' : 'system';
     const settings = normalizeReadingSettings({ engine, mimoVoice: profile.mimoVoice,
@@ -606,26 +662,53 @@ function activate(context) {
     // 先确认语音所需密钥可用，再启用对应引擎。
     if (engine === 'mimo') {
       const key = await importObsidianSecret('', profile.mimoSecretName || 'xiaomi-mimo');
-      await context.secrets.store('mimo-api-key', key);
+      await changeMimoKey(key, expectedRevision);
     }
     stop(); audioCache.clear();
     for (const [name, value] of Object.entries(settings)) if (name !== 'engine' && value !== undefined) await config().update(name, value, vscode.ConfigurationTarget.Global);
     await config().update('engine', engine, vscode.ConfigurationTarget.Global);
     vscode.window.showInformationMessage('已导入 CozyCat 的语音、倍速、公式、术语与缓冲设置。MiMo 密钥保存在当前 IDE 的密钥库中。');
   }
+  async function sleepTimer() {
+    const s = session;
+    if (!s || s.abort.signal.aborted || !s.queue[s.index]) return vscode.window.showInformationMessage('请先开始朗读。');
+    const options = [15, 30, 60].map(minutes => ({ label: minutes + ' 分钟后停止', minutes }));
+    options.push({ label: '读完当前段停', afterSegment: true });
+    const active = s.stopAfterSegment != null ? '读完当前段停' : s.sleep?.status(true);
+    if (active) options.push({ label: '取消定时' });
+    const choice = await vscode.window.showQuickPick(options, { title: '睡眠定时', placeHolder: active || '选择停止时间' });
+    if (!choice || session !== s || s.abort.signal.aborted || !s.queue[s.index]) return;
+    s.sleep?.cancel();
+    s.stopAfterSegment = choice.afterSegment ? s.queue[s.index].segment : undefined;
+    if (choice.minutes) {
+      const { SleepTimer } = require('../vendor/core/src/sleep-timer');
+      s.sleep = new SleepTimer(() => session === s ? { id: s.id } : null,
+        () => stop('已到定时时间，朗读已停止。'), () => {});
+      s.sleep.start(choice.minutes);
+    }
+    vscode.window.showInformationMessage(choice.label);
+  }
   const commands = {
     open: ensureView, openPreview, copyPreviewSelectionReference, addPreviewSelectionToChat, readFromPreviewSelection, toggleControls: () => setControlsCollapsed(!controlsCollapsed), readSection: () => startReading('section'), readFrom: () => startReading('from'),
-    pause: togglePlayback, stop: () => stop(), chooseVoice,
+    pause: togglePlayback, stop: () => stop(), chooseVoice, sleepTimer,
     previous: () => movePart(-1), next: () => movePart(1),
     seekBackward: () => postPlayback({ type: 'seek', seconds: -5 }), seekForward: () => postPlayback({ type: 'seek', seconds: 5 }),
     configure: () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:local-tools.markdown-section-reader'),
     clearAudioCache: () => { stop(); audioCache.clear(); vscode.window.showInformationMessage('本次 IDE 运行期间的朗读音频缓存已清除。'); },
     importObsidianKey: importKey, importCozySettings,
+    removeKey: async () => {
+      const expectedRevision = keyRevision;
+      const choice = await vscode.window.showWarningMessage('移除当前 IDE 中的 MiMo 密钥并停止 MiMo 朗读？', { modal: true }, '移除');
+      if (choice !== '移除') return;
+      await changeMimoKey(undefined, expectedRevision);
+      vscode.window.showInformationMessage('已移除当前 IDE 中的 MiMo 密钥。');
+    },
     setKey: async () => {
+      const expectedRevision = keyRevision;
       const value = await vscode.window.showInputBox({ title: '设置 MiMo 密钥', prompt: '只保存到当前 IDE 的密钥库，不写入工作区。', password: true, ignoreFocusOut: true });
       if (value?.trim()) {
         if (value.length > 4096 || /[\r\n\x00]/.test(value)) throw new Error('密钥格式不正确。');
-        await context.secrets.store('mimo-api-key', value.trim()); vscode.window.showInformationMessage('MiMo 密钥已保存。');
+        await changeMimoKey(value.trim(), expectedRevision); vscode.window.showInformationMessage('MiMo 密钥已保存。');
       }
     }
   };
@@ -732,7 +815,7 @@ function activate(context) {
       }), undefined, context.subscriptions);
       v.onDidDispose(() => {
         if (panel === v) panel = undefined;
-        if (view === v) { ready = false; view = undefined; if (session?.surface !== 'preview') stop('朗读面板已关闭。'); }
+        if (view === v) { ready = false; view = undefined; if ((session || pendingStart)?.surface !== 'preview') stop('朗读面板已关闭。'); }
       }, undefined, context.subscriptions);
   }
   context.subscriptions.push(vscode.window.registerWebviewViewProvider('markdown-reader.outline', {
@@ -741,6 +824,20 @@ function activate(context) {
   context.subscriptions.push(vscode.window.registerWebviewPanelSerializer('mdReader.reader', {
     async deserializeWebviewPanel(p) { panel = p; resolveReader(p, 'editor'); }
   }));
+  let closing;
+  function dispose() {
+    if (!disposed) {
+      disposed = true;
+      voiceAbort.abort();
+      try { stop(); }
+      finally {
+        audioCache.clear();
+        closing = voiceRequest ? Promise.allSettled([speech.dispose(), voiceRequest]) : speech.dispose();
+      }
+    }
+    return closing;
+  }
+  disposeActive = dispose;
   context.subscriptions.push(highlight,
     vscode.window.onDidChangeActiveTextEditor(setDocument),
     vscode.window.tabGroups.onDidChangeTabs(() => void syncActiveMarkdownTab()),
@@ -770,11 +867,11 @@ function activate(context) {
       }
       update();
     }),
-    { dispose: () => { clearTimeout(session?.startTimer); stop(); audioCache.clear(); } }
+    { dispose }
   );
   setDocument(vscode.window.activeTextEditor || vscode.window.visibleTextEditors.find(e => e.document.languageId === 'markdown'));
   void syncActiveMarkdownTab();
   // 测试接口返回目录、位置和播放状态，不返回密钥、正文或音频。
   return { getState: () => ({ ...snapshot(), trace: [...trace] }), startReading, jump };
 }
-module.exports = { activate };
+module.exports = { activate, deactivate };

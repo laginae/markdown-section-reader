@@ -11,7 +11,7 @@ function readerHost(options = {}) {
   const calls = { voices: 0, plans: 0, syntheses: 0, writes: [] };
   const uri = { path: '/public.md', toString: () => 'file:///public.md' };
   const doc = { uri, fileName: 'public.md', languageId: 'markdown', version: 1, isClosed: false,
-    getText: () => '# Public chapter\n\nA public example uses $f(x)$ in a sentence.', offsetAt: () => 0,
+    getText: () => options.text ?? '# Public chapter\n\nA public example uses $f(x)$ in a sentence.', offsetAt: () => 0,
     positionAt: offset => ({ line: 0, character: offset }) };
   let provider, receiver, resolved = false;
   const disposable = () => ({ dispose() {} });
@@ -30,7 +30,8 @@ function readerHost(options = {}) {
       createTextEditorDecorationType: () => disposable(),
       registerWebviewViewProvider: (_id, value) => { provider = value; return disposable(); }, registerWebviewPanelSerializer: () => disposable(),
       onDidChangeActiveTextEditor: listen('editor'), onDidChangeVisibleTextEditors: listen('visible'), onDidChangeTextEditorSelection: listen('selection'),
-      showErrorMessage: message => errors.push(message), showInformationMessage() {}, showQuickPick: async () => undefined },
+      showInputBox: async () => options.input, showWarningMessage: async () => options.confirm,
+      showErrorMessage: message => errors.push(message), showInformationMessage() {}, showQuickPick: options.quickPick ?? (async () => undefined) },
     workspace: { getConfiguration: () => config, onDidChangeTextDocument: listen('document'), onDidCloseTextDocument: listen('close'), onDidChangeConfiguration: listen('configuration') },
     commands: { registerCommand: (id, handler) => { commands.set(id, handler); return disposable(); }, executeCommand: async id => {
       if (id === 'workbench.view.extension.markdown-reader') {
@@ -44,18 +45,21 @@ function readerHost(options = {}) {
   const fakeRequire = name => name === 'vscode' ? vscode : name === './speech-plan.cjs'
     ? { ...speechPlan, makeReadingPlan: (...args) => { calls.plans++; return speechPlan.makeReadingPlan(...args); } }
     : name === './speech.cjs' ? {
-      listSystemVoices: () => { calls.voices++; return options.voices ? options.voices() : Promise.resolve([{ id: 'Public voice', name: 'Public voice', language: 'en' }]); },
-      synthesize: async () => { calls.syntheses++; return { audio: Buffer.alloc(16), duration: 10 }; },
+      listSystemVoices: params => { calls.voices++; return options.voices ? options.voices(params) : Promise.resolve([{ id: 'Public voice', name: 'Public voice', language: 'en' }]); },
+      createSpeechService: () => ({
+        synthesize: async (...args) => { calls.syntheses++; return options.synthesize ? options.synthesize(...args) : { audio: Buffer.alloc(16), duration: 10 }; },
+        dispose: options.disposeSpeech || (() => {})
+      }),
       readObsidianSpeechPreferences: async () => options.profile || { speechEngine: 'system-tts' },
-      importObsidianSecret: async () => { throw new Error('No credential access in offline tests.'); }
+      importObsidianSecret: options.importKey || (async () => { throw new Error('No credential access in offline tests.'); })
     } : localRequire(name);
   new Function('require', 'module', 'exports', fs.readFileSync(filename, 'utf8'))(fakeRequire, loaded, loaded.exports);
   const context = { extensionUri: { path: '/extension' }, extension: { packageJSON: pkg }, subscriptions,
     globalState: { get: (_key, fallback) => fallback, update: async () => {} },
-    secrets: { get: async () => { throw new Error('No credential access in offline tests.'); } } };
+    secrets: { onDidChange: listen('secret'), get: async () => { throw new Error('No credential access in offline tests.'); }, ...options.secrets } };
   const api = loaded.exports.activate(context);
   return { api, values, calls, doc, view, editor:vscode.window.activeTextEditor, messages, errors, events, commands, receive: message => receiver(message),
-    open: () => commands.get('mdReader.open')(),
+    open: () => commands.get('mdReader.open')(), deactivate: loaded.exports.deactivate,
     dispose: () => { for (const value of subscriptions) value.dispose?.(); } };
 }
 module.exports = { readerHost, deferred, tick };

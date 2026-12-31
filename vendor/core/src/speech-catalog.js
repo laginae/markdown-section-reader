@@ -1,5 +1,8 @@
 'use strict';
 
+// Preferences for a new profile, not a promise of endpoint availability.
+const ROUTER_DEFAULT = Object.freeze({ model: 'hexgrad/kokoro-82m', voice: 'bf_emma' });
+
 // Public OpenRouter speech catalog snapshot. Never derive a request URL or
 // credentials from a catalog entry. These are route candidates, not a guarantee.
 const PRESETS = [
@@ -61,4 +64,4 @@ function routerPolicy(model,strict=false) {
   }
   return provider;
 }
-module.exports={PRESETS,parseCatalog,currentCatalog,refreshCatalog,policyLabel,routerPolicy};
+module.exports={PRESETS,ROUTER_DEFAULT,parseCatalog,currentCatalog,refreshCatalog,policyLabel,routerPolicy,wasRefreshed:()=>!!catalog};

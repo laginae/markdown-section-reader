@@ -45,25 +45,150 @@ function needsGraphics(layout) {
   return layout.lines.some(l => tableTitle.test(l.text) || figureTitle.test(l.text));
 }
 
-function horizontal(args, ops) {
-  const [codes, points] = args;
-  if (typeof codes === 'number') {
-    const path = points?.[0];
-    if (points?.length === 1 && path?.length === 6 && path[0] === 0 && path[3] === 1) return [path[1],path[2],path[4],path[5]];
-  } else if (codes?.length === 2 && codes[0] === ops.moveTo && codes[1] === ops.lineTo && points?.length === 4) return points;
-  return null;
+// Text items and PDF drawing commands use unrotated PDF coordinates, not
+// viewport pixels. Avoid guessing the reading direction on rotated sheets.
+function pdfPageBounds(viewport) {
+  if (!viewport || Number(viewport.rotation || 0) % 360 !== 0) return null;
+  const box = viewport.viewBox;
+  const [x, y, right, top] = box || [0, 0, viewport.width, viewport.height];
+  if (![x, y, right, top].every(Number.isFinite) || right <= x || top <= y) return null;
+  return { x, y, width: right - x, height: top - y };
+}
+
+// Slice original line spans before filtering. The same text can occur in a
+// running header, a table and ordinary prose. Offsets are UTF-16 like slice().
+function splitPdfLines(text, selected, layout, start, omitted = new Set()) {
+  const body = [], notes = [];
+  const result = () => ({body:body.join('\n').trim(),notes:notes.join('\n').trim()});
+  if (!layout?.lines?.length) {
+    // Older callers may have only a list of notes. Never match a substring
+    // or choose arbitrarily between duplicate complete lines.
+    const rows = text.split('\n'), counts = new Map();
+    for (const row of rows) counts.set(row.trim(),(counts.get(row.trim())||0)+1);
+    const values = new Set(selected.map(line=>line.text.trim()));
+    for (const row of rows) (values.has(row.trim()) && counts.get(row.trim())===1 ? notes : body).push(row);
+    return result();
+  }
+  const source = layout.text, keep = {body:text,notes:''};
+  if (!text) return keep;
+  if (start == null) {
+    start = source.indexOf(text);
+    if (start < 0 || start !== source.lastIndexOf(text)) return keep;
+  }
+  if (start < 0 || !source.startsWith(text,start)) return keep;
+  const wanted = new Set(selected), end = start+text.length;
+  let offset = 0, joined = false, previous;
+  for (let i=0; i<layout.lines.length && offset<end; i++) {
+    const line = layout.lines[i], next = layout.lines[i+1];
+    const wrap = /[A-Za-z]-$/.test(line.text) && /^[a-z]/.test(next?.text || '');
+    const value = wrap ? line.text.slice(0,-1) : line.text;
+    if (!source.startsWith(value,offset)) return keep;
+    const stop = offset+value.length;
+    const target = omitted.has(line) ? null : wanted.has(line) ? notes : body;
+    if (target && stop>start) {
+      const piece = source.slice(Math.max(start,offset),Math.min(end,stop));
+      if (joined && previous===target && target.length) target[target.length-1]+=piece;
+      else target.push(piece);
+    }
+    previous = target;
+    joined = wrap;
+    offset = stop+(wrap ? 0 : 1);
+  }
+  return offset < end ? keep : result();
+}
+
+const series = v => Array.isArray(v) || ArrayBuffer.isView(v);
+
+// Decode only straight subpaths. PDF.js used parallel code/coordinate arrays
+// before switching to [paint, [packed path], bounds].
+function pathRules(args, next, ops, transform, rules) {
+  const [codes, coords] = args;
+  const packed = typeof codes === 'number';
+  const paint = packed ? codes : next;
+  const is = (...names) => paint != null && names.some(name => ops[name] === paint);
+  if (is('clip','eoClip','endPath')) return;
+  const fill = is('fill','eoFill','fillStroke','eoFillStroke','closeFillStroke','closeEOFillStroke');
+  if (packed && !fill && !is('stroke','closeStroke') && paint !== 20 && paint !== 21) return;
+  const [sx,sy,tx,ty] = transform;
+  const add = (x1,y1,x2,y2,box) => {
+    const x = tx + Math.min(sx*x1,sx*x2), width = Math.abs(sx*(x2-x1));
+    const y = ty + Math.min(sy*y1,sy*y2), thickness = Math.abs(sy*(y2-y1));
+    if (!Number.isFinite(x+y+width+thickness) || width <= 0 || rules.length > 20000) return;
+    if (box ? thickness > 2 || width < thickness*4 : fill || thickness >= .6) return;
+    rules.push({ x, end:x+width, y, width, thickness:box ? thickness : 0, filled:box && fill });
+  };
+  const decode = (opsArray, values, oldClose) => {
+    let index = 0, points = [];
+    const finish = () => {
+      if (points.length === 2) add(...points[0],...points[1],false);
+      if (points.length === 5 && points[4][0] === points[0][0] && points[4][1] === points[0][1]) points.pop();
+      if (points.length === 4) {
+        const [[a,b],[c,d],[e,f],[g,h]] = points;
+        if ((a === c && d === f && e === g && h === b) || (a === g && b === d && c === e && f === h))
+          add(a,b,e,f,true);
+      }
+      points = [];
+    };
+    for (let i=0; i<opsArray.length; i++) {
+      const code = opsArray[i];
+      if (packed) index = i+1;
+      if (code === (packed ? 0 : ops.moveTo)) {
+        finish(); points.push([values[index++],values[index++]]);
+      } else if (code === (packed ? 1 : ops.lineTo)) {
+        if (points.length && points.length < 6) points.push([values[index++],values[index++]]);
+        else index += 2;
+      } else if (packed ? code === 2 : code === ops.curveTo) {
+        // A straight prefix of a curve is not a rule. Ignore lineTo until
+        // the next moveTo, but keep decoding independent subpaths.
+        points = [];
+        index += 6;
+      } else if (packed ? code === 3 && !oldClose : code === ops.curveTo2 || code === ops.curveTo3) {
+        points = [];
+        index += 4;
+      } else if (!packed && code === ops.rectangle) {
+        finish();
+        const x = values[index++], y = values[index++];
+        add(x,y,x+values[index++],y+values[index++],true);
+      } else if (packed ? code === (oldClose ? 3 : 4) : code === ops.closePath) {
+        // A lone moveTo after 3 can also be a truncated quadratic.
+        if (oldClose && index < values.length && (values[index] !== 0 || index+3 >= values.length)) return false;
+        finish();
+      } else return false;
+      if (packed) i = index-1;
+    }
+    if (index !== values.length) return false;
+    finish();
+    return true;
+  };
+  const read = (opsArray, values) => {
+    if (!series(opsArray) || !series(values) || opsArray.length > 65536) return;
+    // DrawOPS 3 is quadratic in v6. Coordinates can themselves look like
+    // commands, so only retry legacy closePath on a failed whole stream.
+    const start = rules.length;
+    if (decode(opsArray,values,false)) return;
+    rules.length = start;
+    if (packed && !decode(opsArray,values,true)) rules.length = start;
+  };
+  if (!packed) read(codes,coords);
+  else if (series(coords) && typeof coords[0] === 'number') read(coords,coords);
+  else if (Array.isArray(coords)) for (const path of coords) read(path,path);
 }
 
 // Inspect only drawing primitives: never evaluate PDF actions, links or scripts.
-function drawingEvidence(list, ops) {
+function pdfDrawingEvidence(list, ops) {
   const forms = [], rules = [], stack = [];
-  let transform = [1,1,0,0], form = null, depth = 0;
+  if (!list?.fnArray || !list.argsArray || !ops || list.fnArray.length > 500000) return { forms, rules };
+  let transform = [1,1,0,0], form = null, depth = 0, ignored = 0;
   for (let i = 0; i < list.fnArray.length; i++) {
     const op = list.fnArray[i], args = list.argsArray[i] || [];
+    if (op == null) continue;
+    if (op === ops.beginGroup || op === ops.beginAnnotation) { ignored++; continue; }
+    if (op === ops.endGroup || op === ops.endAnnotation) { ignored = Math.max(0,ignored-1); continue; }
+    if (ignored) continue;
     if (op === ops.paintFormXObjectBegin) {
       if (!depth++) form = { paths:0, runs:0, text:'' };
     } else if (op === ops.paintFormXObjectEnd && depth) {
-      if (!--depth && form.paths >= 4 && form.runs >= 3 && form.text.length >= 8 && form.text.length <= 24000) forms.push(compact(form.text));
+      if (!--depth && form.paths >= 4 && form.runs >= 3 && form.text.length >= 8 && form.text.length <= 24000 && forms.length < 64) forms.push(compact(form.text));
     } else if (depth) {
       if (op === ops.constructPath) form.paths++;
       if (op === ops.showText && Array.isArray(args[0]) && form.text.length <= 24000) {
@@ -71,15 +196,13 @@ function drawingEvidence(list, ops) {
         form.runs++;
       }
     } else if (op === ops.save) stack.push(transform);
-    else if (op === ops.restore) transform = stack.pop() || null;
+    else if (op === ops.restore && stack.length) transform = stack.pop();
     else if (op === ops.transform && transform) {
-      const [sx,sy,tx,ty] = transform, [a,b,c,d,e,f] = args;
-      transform = !b && !c && a>0 && d>0 ? [sx*a,sy*d,tx+sx*e,ty+sy*f] : null;
-    } else if (op === ops.constructPath && transform) {
-      const segment = horizontal(args,ops);
-      if (!segment) continue;
-      const [a,b,c,d] = segment, [sx,sy,tx,ty] = transform;
-      if (Math.abs(b-d)*sy < .6 && Math.abs(a-c)*sx > 8) rules.push({ x:tx+sx*Math.min(a,c), end:tx+sx*Math.max(a,c), y:ty+sy*b });
+      const [sx,sy,tx,ty] = transform, [a,b,c,d,e,f] = series(args) ? args : [];
+      transform = b === 0 && c === 0 && a && d && [a,d,e,f].every(Number.isFinite)
+        ? [sx*a,sy*d,tx+sx*e,ty+sy*f] : null;
+    } else if (op === ops.constructPath && transform && series(args)) {
+      pathRules(args,list.fnArray[i+1],ops,transform,rules);
     }
   }
   return { forms, rules };
@@ -120,6 +243,39 @@ function cellText(items) {
     .join('\n').replace(/([A-Za-z])-\n(?=[a-z])/g,'$1').replace(/\s+/g,' ').normalize('NFKC')
     .replace(/\s+([,.;:])/g,'$1').replace(/(\d)\.\s+(?=\d)/g,'$1.')
     .replace(/([−-])\s+(?=\d)/g,'$1').trim();
+}
+
+// Three full-width booktabs rules have no column boundaries. Accept only
+// persistent whitespace gutters with one complete header and aligned rows.
+function booktabs(title, bands, items) {
+  const start = bands.findIndex(b => b.y < title.y && title.y-b.y < 64 && b.parts.length === 1
+    && Math.abs(b.parts[0].x-title.xMin) < 14 && b.parts[0].end >= title.xMax-2);
+  if (start < 0) return null;
+  const {x:left,end:right} = bands[start].parts[0];
+  const full = [];
+  for (const band of bands.slice(start)) {
+    const parts = band.parts.filter(p=>p.x < right-1 && p.end > left+1);
+    if (!parts.length) continue;
+    if (parts.length !== 1 || Math.abs(parts[0].x-left)>1 || Math.abs(parts[0].end-right)>1) return null;
+    full.push(band);
+    if (full.length === 3) break;
+  }
+  if (full.length !== 3 || full[0].y-full[1].y>64) return null;
+  const inside = items.filter(i=>i.transform[5]<full[0].y && i.transform[5]>full[2].y
+    && i.transform[4]>=left-1 && i.transform[4]<right);
+  if (inside.length < 6 || inside.length > 5000) return null;
+  const columns = [];
+  for (const item of inside.sort((a,b)=>a.transform[4]-b.transform[4])) {
+    const x = item.transform[4], end = x+item.width;
+    if (!(end>x && end<=right+1)) return null;
+    const last = columns.at(-1);
+    if (!last || x-last.end >= 10) columns.push({x,end});
+    else last.end = Math.max(last.end,end);
+  }
+  if (columns.length<2 || columns.length>24) return null;
+  const edges = [left,...columns.slice(1).map((c,i)=>(c.x+columns[i].end)/2),right];
+  const parts = columns.map((_,i)=>({x:edges[i],end:edges[i+1]}));
+  return full.map(b=>({y:b.y,parts}));
 }
 
 function tableGrid(title, bands, items, layout, options) {
@@ -186,11 +342,12 @@ function tableGrid(title, bands, items, layout, options) {
   return {rows, speech, starts, left, right};
 }
 
-function paperChanges(layout, items, list, ops, settings) {
+function paperChanges(layout, items, list, ops, settings, evidence) {
   const result = new Map();
   if (!list?.fnArray || !list.argsArray || !ops || !needsGraphics(layout) || items.length>50000 || list.fnArray.length>500000) return result;
   const visible = items.filter(i=>i.str?.trim() && i.transform?.length>=6);
-  const { forms, rules } = drawingEvidence(list,ops);
+  const { forms, rules: strokes } = evidence || pdfDrawingEvidence(list,ops);
+  const rules = strokes.filter(rule => rule.width > 8);
   for (const row of figureRows(layout,visible,forms)) result.set(row,{text:'',kind:'figure'});
   const titles = layout.lines.filter(l=>tableTitle.test(l.text));
   if (!titles.length || rules.length>3000) return result;
@@ -201,7 +358,12 @@ function paperChanges(layout, items, list, ops, settings) {
   }
   for (const band of bands) band.parts.sort((a,b)=>a.x-b.x);
   for (const title of titles.slice(0,12)) {
-    const grid = tableGrid(title,bands,visible,layout,academicOptions(settings));
+    const options = academicOptions(settings);
+    let grid = tableGrid(title,bands,visible,layout,options);
+    if (!grid) {
+      const inferred = booktabs(title,bands,visible);
+      if (inferred) grid = tableGrid(title,inferred,visible,layout,options);
+    }
     if (!grid) continue;
     const source = joinLines(grid.rows);
     if (source.split('\n').length !== grid.rows.length) continue;
@@ -252,4 +414,4 @@ function mergePaperChanges(layout, paper, changes, range) {
   return changes.filter(c=>!replacements.has(key(c))).concat([...replacements.values()]);
 }
 
-module.exports = { separateAbstract, needsGraphics, paperChanges, mergePaperChanges };
+module.exports = { separateAbstract, needsGraphics, pdfDrawingEvidence, pdfPageBounds, splitPdfLines, paperChanges, mergePaperChanges };

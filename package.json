@@ -4,7 +4,7 @@
   "author": "CozyCat Contributors",
   "icon": "media/cozy-cat.png",
   "description": "%description%",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "publisher": "local-tools",
   "license": "MIT",
   "engines": {
@@ -84,6 +84,16 @@
       {
         "command": "mdReader.stop",
         "title": "停止朗读",
+        "category": "CozyCat"
+      },
+      {
+        "command": "mdReader.sleepTimer",
+        "title": "睡眠定时",
+        "category": "CozyCat"
+      },
+      {
+        "command": "mdReader.removeKey",
+        "title": "移除 MiMo 密钥",
         "category": "CozyCat"
       },
       {

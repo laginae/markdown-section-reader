@@ -1,4 +1,5 @@
 'use strict';
+const { maskMarkdownNonSpeech } = require('../vendor/cozy/markdown-syntax');
 // 只接受当前预览实际渲染过的源码块，不根据可见文字全局搜索。
 function resolveReference(sourceBlocks, ids) {
   if (!Array.isArray(ids) || !ids.length || ids.length > 2000 || ids.some(id => typeof id !== 'string' || id.length > 64)) return;
@@ -12,7 +13,13 @@ function nativeCodeSelection(document, reference) {
   if (!Number.isInteger(startLine) || !Number.isInteger(endLine) || startLine < 1 || endLine < startLine || endLine > document.lineCount) throw new Error('选区行号已失效，请重新选择。');
   const lastColumn = document.lineAt(endLine - 1).text.length + 1;
   // TextDocument.offsetAt 要求宿主生成的 Position 实例。
-  const rawText = document.getText().slice(document.offsetAt(document.lineAt(startLine - 1).range.start), document.offsetAt(document.lineAt(endLine - 1).range.end));
+  const source = document.getText();
+  const from = document.offsetAt(document.lineAt(startLine - 1).range.start);
+  const to = document.offsetAt(document.lineAt(endLine - 1).range.end);
+  const rawText = source.slice(from, to);
+  // 原生聊天可能按行号重新读取编辑器，不能只替换传入的字符串。
+  if (maskMarkdownNonSpeech(source, { preserveCode: true }).slice(from, to) !== rawText)
+    throw new Error('引用行包含隐藏内容，请改用“复制提问引用”。');
   return { uri: document.uri, range: { startLineNumber: startLine, startColumn: 1, endLineNumber: endLine, endColumn: lastColumn,
     selectionStartLineNumber: startLine, selectionStartColumn: 1, positionLineNumber: endLine, positionColumn: lastColumn },
     rawText, text: '```markdown\n' + rawText + '\n```' };

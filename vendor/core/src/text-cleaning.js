@@ -1,6 +1,7 @@
 'use strict';
 
 const { academicOptions, academicLatex, citations, skipTable, numericCell, omission } = require('./academic-speech');
+const { cleanMarkdownPresentation, stripPresentationMarks, mathRanges } = require('./markdown-syntax');
 
 const DEFAULT_CHUNK_LIMITS = [40, 80, 120, 160, 280, 320];
 const DEFAULT_ONLINE_CHUNK_LIMITS = [200, 400, 800];
@@ -10,7 +11,7 @@ const MATH_READING_LANGUAGES = ['english', 'chinese', 'skip'];
 const LATEX_COMMAND_REPLACEMENTS = {
   chinese: [
     ['\\rightarrow', '到'],
-    ['\\leftarrow', '到'],
+    ['\\leftarrow', '来自'],
     ['\\approx', '约等于'],
     ['\\times', '乘以'],
     ['\\cdot', '点乘'],
@@ -137,7 +138,7 @@ function isMarkdownTableDelimiterLine(line) {
 }
 
 function formatMarkdownTableForSpeech(headers, rows, options = {}) {
-  const tableText = headers.concat(...rows).join(' ');
+  const tableText = headers.concat(rows.flat()).join(' ');
   if ((options.academicTableMode || options.readingProfile) && skipTable(headers, rows, options)) return omission('table', options, tableText);
   const useChineseLabels = /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/.test(tableText);
   const { academicTableRepeatHeaders: repeatHeaders, academicTableAdaptiveHeaders: adaptive } = academicOptions(options);
@@ -252,28 +253,35 @@ function sanitizeAcademicTextForSpeech(text, options = {}) {
   return sanitizeTextForSpeech(text, { ...academicOptions(options), academicCitations: true });
 }
 
-function sanitizeTextForSpeech(text, options = {}) {
-  let value = sanitizeLatexForSpeech(normalizeLineBreaks(text), options);
+// Already extracted from a PDF, HTML DOM, image or plain-text file. Markdown
+// comments, property delimiters, links and fences are literal in this input.
+function sanitizeExtractedTextForSpeech(text, settings = {}) {
+  const options = academicOptions(settings);
+  const formatted = sanitizeLatexForSpeech(text, options);
+  return require('./prose').proseSpeech(citations(formatted), options).trim();
+}
 
-  value = value.replace(/^---\n[\s\S]*?\n---\n?/, '');
-  value = value.replace(/```[\s\S]*?```/g, ' ');
-  value = value.replace(/!\[\[[^\]]+\]\]/g, ' ');
-  value = value.replace(/!\[[^\]]*]\([^)]*\)/g, ' ');
-  value = value.replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2');
-  value = value.replace(/\[\[([^\]]+)\]\]/g, '$1');
+function sanitizeTextForSpeech(text, options = {}) {
+  return cleanMarkdownPresentation(normalizeLineBreaks(text), visible => cleanVisibleText(visible, options));
+}
+
+function cleanVisibleText(text, options) {
+  let value = sanitizeLatexForSpeech(text, options);
+  value = value.replace(/(!?)\[\[([^\[\]\n]+)\]\]/g, (_, embed, body) =>
+    embed ? ' ' : body.slice(body.indexOf('|') + 1));
+  value = value.replace(/!\[\]\((?:[^()\n]|\([^()\n]*\))*\)/g, ' ');
   value = options.academicCitations === true ? citations(value) : verbalizeNumericCitationsForSpeech(value);
-  value = value.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
   // The older unprofiled plain-text API retains its historical table output.
   value = sanitizeMarkdownTablesForSpeech(value, options.academicTableMode || options.readingProfile || typeof options.academicTableRepeatHeaders === 'boolean'
     ? options : { ...options, academicTableRepeatHeaders: true });
-  value = value.replace(/`([^`]+)`/g, '$1');
-  value = value.replace(/<[^>]+>/g, ' ');
-  value = value.replace(/^\s{0,3}#{1,6}\s+/gm, '');
-  value = value.replace(/^\s*>\s?/gm, '');
-  value = value.replace(/^\s*[-+*]\s+/gm, '');
-  value = value.replace(/[*_~]/g, '');
+  value = stripPresentationMarks(value);
+  value = value.replace(/^ {0,3}#{1,6}[ \t]+/gm, '');
+  value = value.replace(/^[ \t]*[-+*][ \t]+/gm, '');
   value = value.replace(/\|/g, ' ');
   value = value.replace(/[ \t]+/g, ' ');
+  // A masked block can leave thousands of blank lines. The legacy punctuation
+  // pass below would retry the same whitespace suffix from each line.
+  if (!options.academicCitations) value = value.replace(/\n(?: ?\n)+/g, '\n');
   // Academic mode preserves paragraph boundaries for source-position mapping.
   value = value.replace(options.academicCitations ? /[ \t]+([，。、；：！？,.])/g : /\s+([，。、；：！？,.])/g, '$1');
   value = value.replace(options.academicCitations ? /([，。、；：！？])[ \t]+/g : /([，。、；：！？])\s+/g, '$1');
@@ -288,21 +296,21 @@ function sanitizeTextForSpeech(text, options = {}) {
 }
 
 function sanitizeLatexForSpeech(text, options = {}) {
-  let value = normalizeLineBreaks(text);
+  const value = normalizeLineBreaks(text);
   const mathReadingLanguage = normalizeMathReadingLanguage(options.mathReadingLanguage);
   if (options.readingProfile || options.academicMathMode || options.academicMathStyle) {
     return verbalizeLatexCommands(academicLatex(value, options), mathReadingLanguage);
   }
 
-  value = value.replace(/\$\$([\s\S]*?)\$\$/g, (match, content) => replaceLatexFormula(match, content, mathReadingLanguage));
-  value = value.replace(/\\\[([\s\S]*?)\\\]/g, (match, content) => replaceLatexFormula(match, content, mathReadingLanguage));
-  value = value.replace(/\\\(([\s\S]*?)\\\)/g, (match, content) => replaceLatexFormula(match, content, mathReadingLanguage));
-  value = value.replace(/\$([^$\n]+?)\$/g, (match, content) => replaceLatexFormula(match, content, mathReadingLanguage));
-
-  return verbalizeLatexCommands(value, mathReadingLanguage);
+  let result = '', cursor = 0;
+  for (const { start, end, content } of mathRanges(value)) {
+    result += value.slice(cursor, start) + replaceLatexFormula(content, mathReadingLanguage);
+    cursor = end;
+  }
+  return verbalizeLatexCommands((result + value.slice(cursor)).replace(/\\\$/g, '$'), mathReadingLanguage);
 }
 
-function replaceLatexFormula(match, content, mathReadingLanguage) {
+function replaceLatexFormula(content, mathReadingLanguage) {
   if (mathReadingLanguage === 'skip' || isLongLatexFormula(content)) {
     return ' ';
   }
@@ -361,9 +369,9 @@ function verbalizeLatexCommands(text, mathReadingLanguage = DEFAULT_MATH_READING
 function replaceLatexCommands(text, mathReadingLanguage) {
   let value = String(text || '');
   let previous = '';
-  const fractionSpeech = mathReadingLanguage === 'chinese' ? '$1 分之 $2' : '$1 over $2';
+  const fractionSpeech = mathReadingLanguage === 'chinese' ? '$2 分之 $1' : '$1 over $2';
 
-  while (value !== previous) {
+  for (let pass = 0; pass < 32 && value !== previous; pass++) {
     previous = value;
     value = value.replace(/\\(?:textbf|mathbf|boldsymbol|textit|emph|mathrm|operatorname|text)\s*\{([^{}]*)\}/g, '$1');
     value = value.replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, fractionSpeech);
@@ -373,7 +381,7 @@ function replaceLatexCommands(text, mathReadingLanguage) {
 }
 
 function replaceLatexSymbolCommands(text, mathReadingLanguage) {
-  let value = String(text || '');
+  let value = require('./math-symbols').speakGreekCommands(String(text || ''));
   const replacements = LATEX_COMMAND_REPLACEMENTS[mathReadingLanguage] || LATEX_COMMAND_REPLACEMENTS[DEFAULT_MATH_READING_LANGUAGE];
 
   for (const [command, speech] of replacements) {
@@ -428,6 +436,7 @@ module.exports = {
   sanitizeTextForSpeech,
   formatTableForSpeech: formatMarkdownTableForSpeech,
   sanitizeAcademicTextForSpeech,
+  sanitizeExtractedTextForSpeech,
   sanitizeLatexForSpeech,
   verbalizeShortLatex,
   normalizeSpeed,

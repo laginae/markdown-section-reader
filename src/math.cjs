@@ -12,10 +12,14 @@ function mathInline(state, silent) {
   const open = bracket ? '\\(' : '$', close = bracket ? '\\)' : '$';
   let match = start + open.length;
   while ((match = state.src.indexOf(close, match)) !== -1) {
-    if (!escaped(state.src, match) && (bracket || (!/\s/.test(state.src[match - 1]) && !/\d/.test(state.src[match + 1] || '')))) break;
+    if (match + close.length > state.posMax) return false;
+    if (!escaped(state.src, match)) {
+      if (!bracket && (/\s/.test(state.src[match - 1]) || /[$\d]/.test(state.src[match + 1] || ''))) return false;
+      break;
+    }
     match += close.length;
   }
-  if (match === -1 || match === start + open.length || state.src.slice(start, match).includes('\n\n')) return false;
+  if (match === -1 || match === start + open.length || state.src.slice(start, match).includes(bracket ? '\n\n' : '\n')) return false;
   if (!silent) { const token = state.push('math_inline', 'math', 0); token.markup = open; token.content = state.src.slice(start + open.length, match); }
   state.pos = match + close.length; return true;
 }

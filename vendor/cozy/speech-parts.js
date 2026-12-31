@@ -3,7 +3,7 @@
 const { splitOpeningAudioParts } = require('./semantic-chunker');
 const { estimateTextSeconds } = require('./playback-estimate');
 const { applyTerms, fitSpeechParts } = require('./speech-options');
-const { splitContinuousParts } = require('./listening-buffer');
+const { splitContinuousParts, MAX_FUTURE_CHARS } = require('./listening-buffer');
 const { splitBridge } = require('./adaptive-audio');
 const { paceParts } = require('./listening-comfort');
 const { practiceSentences } = require('../core/src/practice');
@@ -15,10 +15,16 @@ function makeParts(session, index, quick) {
   const opening = practice ? practiceSentences(text)
     : quick && !changed ? splitOpeningAudioParts(text, session.rapidQuickStart === true) : [text];
   const continuous = !practice && session.bufferMode === 'continuous' && session.kind !== 'audio-export';
+  const providerLimit = session.speechPartLimit || 100000;
+  // Fit the spoken text before publishing part keys. A later poll must not
+  // have to repartition an in-flight part to make it eligible for prefetch.
+  const bounded = continuous && session.practice?.mode !== 'selection' && !session.settingsPreview;
+  const speechLimit = bounded ? Math.min(providerLimit, MAX_FUTURE_CHARS) : providerLimit;
   let grouped = continuous ? opening.flatMap(value => splitContinuousParts(value)) : opening;
   const limit = session.bridgeLimits?.[index];
   if (continuous && limit && !quick && !changed) {
-    const [first, rest] = splitBridge(text, limit);
+    const oversized = speechLimit < providerLimit && grouped[0]?.length > speechLimit;
+    const [first, rest] = splitBridge(text, limit, oversized);
     if (rest && first.length < grouped[0].length) {
       const short = [first, ...splitContinuousParts(rest, limit)];
       const next = short.length <= grouped.length + 1 ? short : [first, ...splitContinuousParts(rest)];
@@ -26,13 +32,13 @@ function makeParts(session, index, quick) {
     }
   }
   const parts = grouped.flatMap(value => {
-    const slices=fitSpeechParts(value, settings, session.speechPartLimit || 100000);
+    const slices=fitSpeechParts(value, settings, speechLimit);
     if (practice && slices.length>1) slices.forEach((slice,i)=>{slice.sliceNumber=(i+1)+'/'+slices.length;});
     return slices;
   });
   if (practice) (session.practiceSlices ||= {})[index]=parts.map(p=>p.sliceNumber);
   if (settings.naturalPauses && session.kind !== 'audio-export' && !session.settingsPreview) {
-    paceParts(parts, session.rhythm?.[index], session.speechPartLimit || 100000);
+    paceParts(parts, session.rhythm?.[index], speechLimit);
     (session.partGaps ||= {})[index] = parts.map(p => p.gap);
   }
   session.audioSpeechParts ||= {};

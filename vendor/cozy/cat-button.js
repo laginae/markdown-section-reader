@@ -91,7 +91,13 @@ function bindPetDrag(button,move) {
     if(button.dataset.petDrag!=='true')return;
     const rect=button.getBoundingClientRect();
     start={id:e.pointerId,x:e.clientX,y:e.clientY,left:rect.left,bottom:rect.bottom};
-    button.setPointerCapture?.(e.pointerId);
+    if (Number.isInteger(e.pointerId)) {
+      try { button.setPointerCapture?.(e.pointerId); }
+      catch (error) {
+        if (error.name !== 'NotFoundError') throw error;
+        start = null; // The pointer was released before capture.
+      }
+    }
   });
   button.addEventListener('pointermove',e=>{
     if(!start || start.id!==e.pointerId)return;

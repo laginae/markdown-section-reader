@@ -38,7 +38,7 @@ function buildMimoRequestBody(text, settings) {
   return JSON.stringify({
     model: 'mimo-v2.5-tts',
     messages: [
-      { role: 'user', content: `Read the supplied text faithfully in a calm, neutral academic narration style at ${rate} times normal speaking speed. Do not summarize or add words.` },
+      { role: 'user', content: `Read the supplied text exactly once, in order, in a calm, neutral academic narration style at ${rate} times normal speaking speed. Never restart a sentence after a formula. Stop at the end. Do not summarize or add words.` },
       { role: 'assistant', content: String(text) },
     ],
     audio: { format: 'wav', voice: normalized.mimoVoice },

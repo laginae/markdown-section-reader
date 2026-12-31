@@ -1,6 +1,6 @@
 # Third-party notices
 
-This extension reuses the commit-pinned Cozy Read Aloud reading modules and portable core identified in vendor/cozy-reading-provenance.json, with the remaining pinned speech modules identified by vendor/provenance.json. Copyright (c) 2026 Note and PDF Voice Reader Contributors, under the MIT license. The original MIT notice is preserved in LICENSE and vendor/licenses/cozy-LICENSE. A source snapshot is not necessarily an upstream release.
+This extension reuses the commit-pinned CozyCat Read Aloud reading and speech modules and portable core identified in vendor/cozy-reading-provenance.json. Copyright (c) 2026 Note and PDF Voice Reader Contributors, under the MIT license. The original MIT notice is preserved in LICENSE and vendor/licenses/cozy-LICENSE.
 
 The bundled Markdown parser uses markdown-it and its runtime dependencies. Their original license files are included in vendor/licenses. esbuild is a build-only dependency.
 

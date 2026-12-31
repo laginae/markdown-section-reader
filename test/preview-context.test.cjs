@@ -63,6 +63,17 @@ test('任务列表标记不计入朗读偏移，从第一个正文词开始时�
   f.select(node,node.textContent.indexOf('选中'),node.textContent.indexOf('选中')+2);
   const {speech}=f.plan(f.open(block).message.target);assert.match(speech,/^选中正文内容/);assert.match(speech,/后续/);assert.doesNotMatch(speech,/\[x\]/);
 });
+test('隐藏注释与脚注之后的预览选区和朗读前缀保持一致', t => {
+  const markdown = '开头\u{1f600}[^n] %% OMIT %% 后 $x^2$ <!-- OMIT --> 目标正文。\r\n\r\n[^n]: 末尾脚注。';
+  const f = fixture(t, markdown), block = f.content.querySelector('[data-read-block]'), node = block.lastChild;
+  const start = node.textContent.indexOf('目标');
+  f.select(node, start, start + 2);
+  const target = f.open(block).message.target;
+  assert.doesNotMatch(target.prefix, /OMIT|\[\^n\]/);
+  const { speech } = f.plan(target);
+  assert.match(speech, /^目标正文。[\s]*末尾脚注。/);
+  assert.doesNotMatch(speech, /OMIT|开头|x\^2/);
+});
 test('行内公式内部选区回到完整公式起点，保留后续原文高亮映射',t=>{
   const f=fixture(t,'前面的文字 $\\frac{1}{2}$ 后面继续。'),math=f.content.querySelector('.reader-math');
   const walk=f.win.document.createTreeWalker(math,f.win.NodeFilter.SHOW_TEXT);let node;

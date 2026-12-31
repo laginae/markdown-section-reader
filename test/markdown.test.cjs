@@ -45,3 +45,20 @@ test('内容只作为文字，不执行 Markdown HTML', () => {
   const p = parseMarkdown('# <img src=x onerror=alert(1)>\n\n<script>bad()</script>');
   assert.equal(p.headings.length, 1); assert.ok(p.headings[0].title.includes('onerror'));
 });
+test('遮罩保留混合换行和 UTF-16 位置，分隔线不能吞掉后续章节', () => {
+  const text = '\uFEFF---\r\n# Part: One\r正文\u{1f600}\n\n---\r\n%% OMIT\r\n# OMIT\r\n%% 尾句\r\n## A <!-- OMIT --> B';
+  const p = parseMarkdown(text);
+  assert.deepEqual(p.headings.map(h => h.title), ['Part: One', 'A B']);
+  assert.equal(p.headings[1].from, text.indexOf('## A'));
+  assert.equal(p.headings[1].line, 8);
+  assert.ok(p.blocks.some(b => b.text === '尾句'));
+  assert.doesNotMatch(JSON.stringify(p), /OMIT/);
+});
+test('脚注定义保留短正文与续行；引用不吞正文、公式、行内代码或普通链接', () => {
+  const text = '# 章[^a]\r\n正文[^a][^b] ^[说明 $x^{2}$] 和 `[^literal]`，见[链接][ref]。\r\n\r\n[^a]: 首条。\r\n[^b]: 次条。\r\n    续行。\r\n\r\n[ref]: example';
+  const parsed = parseMarkdown(text);
+  assert.equal(parsed.headings[0].title, '章');
+  assert.deepEqual(parsed.blocks.map(b => b.speechSource), ['章', '正文 说明 $x^{2}$ 和 [^literal]，见链接。', '首条。', '次条。 续行。']);
+  assert.equal(parsed.blocks.at(-1).from, text.indexOf('[^b]:'));
+  assert.equal(parseMarkdown('**前文** ^[说明 **重点**] 后文').blocks[0].text, '前文 说明 重点 后文');
+});

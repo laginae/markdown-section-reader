@@ -23,7 +23,7 @@ function normalizeReadingPosition(value, filePath = '') {
   }
   const normalizedPath = String(filePath || value.filePath || '').trim().slice(0, 1024);
   const anchor = createReadingAnchor(value.anchor);
-  const kind = value.kind === 'pdf' ? 'pdf' : value.kind === 'markdown' ? 'markdown' : '';
+  const kind = ['pdf','markdown','html'].includes(value.kind) ? value.kind : '';
   if (!normalizedPath || !anchor || !kind) {
     return null;
   }

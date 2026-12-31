@@ -9,7 +9,9 @@ const git = args => execFileSync('git', args, { cwd: source, encoding: 'utf8' })
 if (git(['status', '--porcelain'])) throw new Error('Use a clean, committed source checkout.');
 const modules = ['academic-speech.js', 'structured-math.js', 'math-symbols.js', 'math-functions.js',
   'math-variable-labels.js', 'math-collections.js', 'math-fractions.js', 'speech-options.js', 'speech-parts.js',
-  'semantic-chunker.js', 'playback-estimate.js', 'listening-buffer.js', 'preparation-pool.js', 'adaptive-audio.js', 'listening-comfort.js', 'cat-button.js'];
+  'semantic-chunker.js', 'playback-estimate.js', 'listening-buffer.js', 'preparation-pool.js', 'adaptive-audio.js', 'listening-comfort.js', 'cat-button.js',
+  'markdown-syntax.js', 'system-tts.js', 'system-tts-worker.js', 'local-process.js', 'mimo-tts.js', 'audio-export.js',
+  'playback-level.js'];
 const hash = data => createHash('sha256').update(data).digest('hex');
 const coreRoot = path.join(source, 'node_modules/@laginae/note-reader-core');
 const corePackage = JSON.parse(fs.readFileSync(path.join(coreRoot, 'package.json'), 'utf8'));
@@ -25,12 +27,19 @@ function recordCore(relative) {
 }
 for (const entry of ['src', 'test', 'index.js', 'package.json', 'LICENSE']) recordCore(entry);
 const entries = modules.map(file => {
-  const sourceData = fs.readFileSync(path.join(source, 'src', file));
+  const sourceData = execFileSync('git', ['show', 'HEAD:src/' + file], { cwd: source });
   let data = sourceData, adaptation = null;
   const text = data.toString('utf8');
-  const adapted = text.replace(/require\('@laginae\/note-reader-core(?:\/([a-z-]+))?'\)/g,
+  let adapted = text.replace(/require\('@laginae\/note-reader-core(?:\/([a-z-]+))?'\)/g,
     (_match, name) => `require('../core${name ? '/src/' + name : ''}')`);
   if (adapted !== text) { data = Buffer.from(adapted); adaptation = 'Replace npm core imports with the bundled portable core.'; }
+  // The extension does not use Obsidian's local-engine prefetch exception.
+  if (file === 'listening-buffer.js') {
+    const branch = /  if \(session\.bufferMode === 'on-demand'\) \{[^{}]*require\('\.\/speech-providers'\)[^{}]*\}/;
+    if (!branch.test(adapted)) throw Error('Review upstream on-demand buffering before syncing.');
+    data = Buffer.from(adapted.replace(branch, "  if (session.bufferMode === 'on-demand') return [];"));
+    adaptation = 'Disable prefetch for all engines in on-demand mode; omit Obsidian provider registration.';
+  }
   return { file, data, sourceSha256: hash(sourceData), vendoredSha256: hash(data), adaptation };
 });
 for (const { file, data } of entries) fs.writeFileSync(path.join(root, 'vendor/cozy', file), data);

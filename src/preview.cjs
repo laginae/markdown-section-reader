@@ -1,14 +1,10 @@
 'use strict';
-const MarkdownIt = require('markdown-it');
-const mathPlugin = require('./math.cjs');
-const { parseMarkdown } = require('./markdown.cjs');
+const { createMarkdown, markdownInput, parseMarkdown } = require('./markdown.cjs');
 
 // 预览和朗读都使用原文行偏移，不根据渲染后的文字反向搜索。
 function buildPreview(text, imageUri = () => undefined, readingBlocks = parseMarkdown(text).blocks) {
-  const md = new MarkdownIt({ html: false, linkify: false }).use(mathPlugin);
-  const starts = [0];
-  for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
-  const source = text.replace(/^(?:\uFEFF)?---[^\S\n]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[^\S\n]*(?:\r?\n|$)/, s => s.replace(/[^\r\n]/g, ' '));
+  const md = createMarkdown();
+  const { source, starts, masked } = markdownInput(text, { preserveCode: true });
   const tokens = md.parse(source, {}), sourceBlocks = [];
   const readable = new Map(readingBlocks.map(b => [`${b.from}:${b.to}`, b]));
   function sourceBlock(t, kind) {
@@ -31,7 +27,7 @@ function buildPreview(text, imageUri = () => undefined, readingBlocks = parseMar
       if (t.type === 'table_open') { t.attrSet('data-from', String(b.from)); t.attrSet('data-to', String(b.to)); }
       // 公式和图表作为整体复制源码，避免 KaTeX 双层 DOM 或 SVG 标签污染引用。
       if (t.type === 'math_block' || (t.type === 'fence' && t.info.trim().split(/\s+/)[0].toLowerCase() === 'mermaid')) {
-        t.attrSet('data-copy-text', text.slice(b.from, b.to).replace(/\r?\n$/, ''));
+        t.attrSet('data-copy-text', masked.slice(b.from, b.to).replace(/(?:\r\n?|\n)$/, ''));
       }
     }
     if (t.type === 'math_block' && t.map) {
@@ -51,7 +47,8 @@ function buildPreview(text, imageUri = () => undefined, readingBlocks = parseMar
   const mathInline = md.renderer.rules.math_inline;
   md.renderer.rules.math_inline = (ts, i, ...args) => {
     const t = ts[i], original = t.markup + t.content + (t.markup === '\\(' ? '\\)' : '$');
-    return `<span class="reader-math" data-copy-text="${md.utils.escapeHtml(original)}" data-read-text="${md.utils.escapeHtml('$' + t.content + '$')}">${mathInline(ts, i, ...args)}</span>`;
+    const value = md.utils.escapeHtml(original);
+    return `<span class="reader-math" data-copy-text="${value}" data-read-text="${value}">${mathInline(ts, i, ...args)}</span>`;
   };
   const fence = md.renderer.rules.fence;
   md.renderer.rules.fence = (ts, i, options, env, renderer) => {

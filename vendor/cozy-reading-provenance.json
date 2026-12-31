@@ -1,8 +1,8 @@
 {
-  "version": "2.6.0",
-  "sourceCommit": "01a11f4d9ec83a8a13d3de9705497fd068f37f81",
-  "coreVersion": "0.7.0",
-  "coreCommit": "b6bf0b34330e203930ad7c9fe929562fc95a4de5",
+  "version": "3.0.0",
+  "sourceCommit": "0482a1c58655cee95187922c4ba1203f478b6996",
+  "coreVersion": "0.8.0",
+  "coreCommit": "7905d6691b00d9021935a7a8367c4682dadbd13d",
   "coreFiles": [
     {
       "file": "src/academic-preview.js",
@@ -10,11 +10,19 @@
     },
     {
       "file": "src/academic-speech.js",
-      "sha256": "7c2aaf7e612771a20ae69298f932c2e219225b0c396961de6ffeb0ea394a585b"
+      "sha256": "4845475cc233efcc48960a806a71826c85ab92690e41b3e968e051f803f4ec9c"
     },
     {
       "file": "src/audio-checkpoint.js",
       "sha256": "fceb7273a99d7f4df2ab2343e3bb7985c510e6b6ae3e3a6d3fb0ac4aeee96731"
+    },
+    {
+      "file": "src/command-language.js",
+      "sha256": "25f60eff353593b86bd788825ffdfc1532bcaf40dca992971064afe03c8f6288"
+    },
+    {
+      "file": "src/markdown-syntax.js",
+      "sha256": "e1a65ef6649f73adda0e6ee3afd8e5df1dc04353984a775093165180c712f373"
     },
     {
       "file": "src/math-collections.js",
@@ -37,6 +45,26 @@
       "sha256": "fbbbc76f71eccc7b964dfb9f7ebd255f84028293e13e1b436abf815591cb9b83"
     },
     {
+      "file": "src/media-session.js",
+      "sha256": "0ed08388537ed1766fb8cfd06060fff2a9a3b41b17e2e63eabaa444fd9cb4764"
+    },
+    {
+      "file": "src/mini-outline-title.js",
+      "sha256": "0ae5646a8173a8ea4656f8c60fa4adcaf421c9606104c61ed5027233b56f23f0"
+    },
+    {
+      "file": "src/openai-speech-policy.js",
+      "sha256": "ce7025a957b68d958d2884bcafe242317e9783f4ac1fb5c3829242f79bfe4a75"
+    },
+    {
+      "file": "src/openrouter-elevenlabs.js",
+      "sha256": "0561f109dacb5eef7f2785105f0ccff4ad28d5488803ad01525a787e0d2acf90"
+    },
+    {
+      "file": "src/openrouter-pricing.js",
+      "sha256": "3fa741a020bed2a8448c6d385f5f1d9591ae5a2eb395ea66b30f987375c04875"
+    },
+    {
       "file": "src/pdf-display-blocks.js",
       "sha256": "e9fa583bb5258e16e6f5aa0f1b600894996ebd0c9b1629fe1fffbb771df5b84a"
     },
@@ -49,12 +77,32 @@
       "sha256": "f764d8f6696dabcdb58ea1ff5dd16ccefb25121c0840ba3b1a7a2e95fbe40c66"
     },
     {
+      "file": "src/pdf-math-bars.js",
+      "sha256": "d677f477e21d6ca0093df468f59447a66e36e999fd89aae1e8d93edfd96e6d34"
+    },
+    {
+      "file": "src/pdf-math.js",
+      "sha256": "3e38d718159fe7e9f7a075ab42db33bc79d2dea14cb3193baa05a1b19a2d3078"
+    },
+    {
       "file": "src/pdf-numbered-displays.js",
       "sha256": "dd2c687b64ed48936770e892627ca55c722143d4da1b1d9958040b0fd39eaf00"
     },
     {
+      "file": "src/pdf-outline-detection.js",
+      "sha256": "c4fb4b2c208c87efe633de2314466c4dbf995ffa20c7284e35b2bd2870820731"
+    },
+    {
       "file": "src/pdf-paper.js",
-      "sha256": "28581d551b1b7024ae13c7338b362222b1e897cdd9708f575ee5dab1694fafb2"
+      "sha256": "876ba4e8694b356476bc179438c4027877d7925bbd553cdac329168a87a5dac2"
+    },
+    {
+      "file": "src/pdf-preview-details.js",
+      "sha256": "a9980257c3d38d49a977f1f2b0a5f40d8a584df64a21dbfd6314dd9d5bd76723"
+    },
+    {
+      "file": "src/playback-gain.js",
+      "sha256": "abc7ba6020195cefdbd26ffd97fa79be9a28daa888ab3abd07242be36460bb2f"
     },
     {
       "file": "src/playback-queue.js",
@@ -73,24 +121,52 @@
       "sha256": "7d7262e40aa6b5078e5b605c785c6a9c97b8709f8c547183bdc6f329e9206255"
     },
     {
+      "file": "src/reader-message.js",
+      "sha256": "a2eedf6eda20430a282c9b2f77fd01e65a2a9f2c1afdef16075ca9bff6a6b2dc"
+    },
+    {
       "file": "src/reading-position.js",
-      "sha256": "0afae464ca9cc1688f8f30999de830b72e3e4d10938edfb7986aa2f721461653"
+      "sha256": "0f2571deb7270b9e85c07b78a02c0416808c5181db2a5e29ce1383f28557d2e7"
     },
     {
       "file": "src/reading-profiles.js",
       "sha256": "c0a8f4b327b0586b9c73b7279864f316efe8f6403db5fc75b027b8659f59c707"
     },
     {
+      "file": "src/realtime-transcript.js",
+      "sha256": "4af2099e93c25cff1a2d620aa52915507349b5a2a9ed8dc2c098862cfbc48c81"
+    },
+    {
       "file": "src/semantic-chunker.js",
       "sha256": "f2d059060c8205beb5ed9114c1defaa48c39990538df98b67969cf147d0c0c00"
     },
     {
+      "file": "src/sleep-plan.js",
+      "sha256": "a503433958082ac03622c966c80f70516dcc9f222b40383b0c071b695e67e922"
+    },
+    {
+      "file": "src/sleep-timer.js",
+      "sha256": "5149914a9e4e6d8560455105d37da25b0fcd04d426c05e0fc158b9a35edade6b"
+    },
+    {
       "file": "src/speech-catalog.js",
-      "sha256": "648cfcf30c52ec22723ecc3ef686eac4df273e929536e474730fc2e2edb48b1c"
+      "sha256": "3862143141377678ca0b18b85e799caea978feed3e5caf42d41b35c9e78aa60a"
+    },
+    {
+      "file": "src/speech-options.js",
+      "sha256": "f731fd899a083088dcb7122715934159a71c5ff5f4174e2a57c22133abe9323d"
+    },
+    {
+      "file": "src/speech-safety.js",
+      "sha256": "e5ef78bd8ab2f8c4b50c65f1be34fcd1e03bb857815ddd0c71de18b940b3ec50"
     },
     {
       "file": "src/structured-math.js",
       "sha256": "ca3fd95eb95a4e9bd22a7fe8e5039344fc3d47ff77b82dd448c6fbd2de928c36"
+    },
+    {
+      "file": "src/synthesis-key.js",
+      "sha256": "bf049ca864fa18ecd5212493414a6cd89ca3fc6bd44ce6ccaedd4a57705d0308"
     },
     {
       "file": "src/task-state.js",
@@ -98,7 +174,11 @@
     },
     {
       "file": "src/text-cleaning.js",
-      "sha256": "8c512438b35d02c7ada70f101514cd1cbdee50c5f4e1a509bcdd61882d13ceb1"
+      "sha256": "c0616765babba443f12dd148848791bb382e9f8431cd104aaaaf40dd340fc029"
+    },
+    {
+      "file": "src/toolbar-entry.js",
+      "sha256": "3bee6f5d669c345e602ae0a3ffa0d44ffdd43c461c2bb5f1dc6460fc82d276e1"
     },
     {
       "file": "test/math-golden-fixtures.cjs",
@@ -114,7 +194,7 @@
     },
     {
       "file": "package.json",
-      "sha256": "c9a76edb7488ecc58d316f8c692731c44dc9c564095a7f47f96dacc12f0ad9fb"
+      "sha256": "d79eee61c390d708ec2bf016a1ff61bfbc7cc7025eeabbc0ac67e0ef22915c39"
     },
     {
       "file": "LICENSE",
@@ -169,20 +249,20 @@
     },
     {
       "file": "speech-options.js",
-      "sourceSha256": "ca6f36d6f8839ca864e2bbea6603c98cefa998781957725dff15d1d83c2f169f",
-      "vendoredSha256": "7b31ae2fdcc0ae6d057c6bda2fad4b7e9a5785439e3f75e543ea5c15557faff2",
+      "sourceSha256": "59d363883869dbe25b6e790969edd2d6315647312aa9626a3e8bdedc0d4e53cf",
+      "vendoredSha256": "0267f62d99029bf45801bca0ff9bb12748d89bb4d84c65bc257d4cf030944b1e",
       "adaptation": "Replace npm core imports with the bundled portable core."
     },
     {
       "file": "speech-parts.js",
-      "sourceSha256": "d878c1d50694830f42ba115f27bed2d581b61b923b3e925909b1a602e5b805de",
-      "vendoredSha256": "1ec99c5b627e2184ab19dc942460056e13311aacf2fdb6981ecc662b09a72631",
+      "sourceSha256": "f6373a0156016b24d580e0ecb65759a6a3d1c85fd78bb06c5607641c96aeaeb1",
+      "vendoredSha256": "572075978fa4b52d9fe3ff9c4840270142e4b7a6a738acfa6857d3fdbd9f3109",
       "adaptation": "Replace npm core imports with the bundled portable core."
     },
     {
       "file": "semantic-chunker.js",
-      "sourceSha256": "fab0efc3744c97c545905d5a385d0699bb8dc5c76ac81a078fc1a1c3f9b5967b",
-      "vendoredSha256": "fd90ae3027545f0b897900b35add7f9902cca148c31ef003f880fdef9cc2b09e",
+      "sourceSha256": "fac04a064da9b979ae91176effa25803960ff829a275aad3bdf61f51131d45df",
+      "vendoredSha256": "2a8d60d28c0064814b041fad0b1e71c1429229ae09a299599536d112b5e2e43c",
       "adaptation": "Replace npm core imports with the bundled portable core."
     },
     {
@@ -193,33 +273,75 @@
     },
     {
       "file": "listening-buffer.js",
-      "sourceSha256": "2ba33532e0343612582ea860b1b34b9db75172e111b8a2ff6f32dea16bcb1f3b",
-      "vendoredSha256": "2ba33532e0343612582ea860b1b34b9db75172e111b8a2ff6f32dea16bcb1f3b",
-      "adaptation": null
+      "sourceSha256": "2ac2d1e090a40e442a47c021ec7e09f41a5b51ebbfb0a2f40bbd2b8207a3fb11",
+      "vendoredSha256": "71d3ebc8e48b97effa7fc57034c288d1879c7c4accb72502a0bd0c3d46e0d861",
+      "adaptation": "Disable prefetch for all engines in on-demand mode; omit Obsidian provider registration."
     },
     {
       "file": "preparation-pool.js",
-      "sourceSha256": "43a10439ed5d5492f7d551d0706114638693ca93849b47277919d9ecd067aaa3",
-      "vendoredSha256": "43a10439ed5d5492f7d551d0706114638693ca93849b47277919d9ecd067aaa3",
+      "sourceSha256": "19db237fb74154a860bc7548fb7c87d07b857f3e9defc67e31e12c6e9089b72e",
+      "vendoredSha256": "19db237fb74154a860bc7548fb7c87d07b857f3e9defc67e31e12c6e9089b72e",
       "adaptation": null
     },
     {
       "file": "adaptive-audio.js",
-      "sourceSha256": "b03d680f14206dc433488330f6cec5a84aa7acc672db3a92a253cf193a2e8f56",
-      "vendoredSha256": "b03d680f14206dc433488330f6cec5a84aa7acc672db3a92a253cf193a2e8f56",
+      "sourceSha256": "bc2ffa49a3b7f804539dd471b997d537005dbea9d1567b690dec2b03202c45e4",
+      "vendoredSha256": "bc2ffa49a3b7f804539dd471b997d537005dbea9d1567b690dec2b03202c45e4",
       "adaptation": null
     },
     {
       "file": "listening-comfort.js",
-      "sourceSha256": "eefb3235021d69d7b790e90f6a20d64bf1ffd6f3e38ab6fded1216c31d3561a0",
-      "vendoredSha256": "eefb3235021d69d7b790e90f6a20d64bf1ffd6f3e38ab6fded1216c31d3561a0",
+      "sourceSha256": "a221bd964bcd4eadec10888da20149cce5a59007852ee43febcfaf96ae35ddb4",
+      "vendoredSha256": "a221bd964bcd4eadec10888da20149cce5a59007852ee43febcfaf96ae35ddb4",
       "adaptation": null
     },
     {
       "file": "cat-button.js",
-      "sourceSha256": "e6db230770600bd38e0f4667128e277765629f6618cf3e17c854f43ea071594c",
-      "vendoredSha256": "e6db230770600bd38e0f4667128e277765629f6618cf3e17c854f43ea071594c",
+      "sourceSha256": "2995de74b2b03a9859de7bdca6569621653bbf217e8d9169e0210f534456e69b",
+      "vendoredSha256": "2995de74b2b03a9859de7bdca6569621653bbf217e8d9169e0210f534456e69b",
       "adaptation": null
+    },
+    {
+      "file": "markdown-syntax.js",
+      "sourceSha256": "d45f5e6b7a242b5da74210581908d158ad76e7852a9114fd21f5baf08df5e0f7",
+      "vendoredSha256": "3b25f4bb4031d1bf2be0afb985716e73ebb58eb4559d271a403e587ac9b5a763",
+      "adaptation": "Replace npm core imports with the bundled portable core."
+    },
+    {
+      "file": "system-tts.js",
+      "sourceSha256": "d79c4a5c86410aac2a303ffb97f5b739d9e8b1ea77943c11d78b1ae7bf7aead4",
+      "vendoredSha256": "d79c4a5c86410aac2a303ffb97f5b739d9e8b1ea77943c11d78b1ae7bf7aead4",
+      "adaptation": null
+    },
+    {
+      "file": "system-tts-worker.js",
+      "sourceSha256": "3d912d6d80d21cdd72ebb0c801ebbf37b5af270dd96b952c07722e8805a0c6cd",
+      "vendoredSha256": "3d912d6d80d21cdd72ebb0c801ebbf37b5af270dd96b952c07722e8805a0c6cd",
+      "adaptation": null
+    },
+    {
+      "file": "local-process.js",
+      "sourceSha256": "a0eb45d23e6890d3ad0b17a5a03f473a31773f0ea7a3416fa36bc9a31c5c54cb",
+      "vendoredSha256": "a0eb45d23e6890d3ad0b17a5a03f473a31773f0ea7a3416fa36bc9a31c5c54cb",
+      "adaptation": null
+    },
+    {
+      "file": "mimo-tts.js",
+      "sourceSha256": "a36d3caefe9d32f334586106f3f5a318b7d996d13983c4e456fa88a31a06475b",
+      "vendoredSha256": "a36d3caefe9d32f334586106f3f5a318b7d996d13983c4e456fa88a31a06475b",
+      "adaptation": null
+    },
+    {
+      "file": "audio-export.js",
+      "sourceSha256": "375365a5546a1157bac3f00a4abad53c587744c2400397fe377b28437358e553",
+      "vendoredSha256": "375365a5546a1157bac3f00a4abad53c587744c2400397fe377b28437358e553",
+      "adaptation": null
+    },
+    {
+      "file": "playback-level.js",
+      "sourceSha256": "25e72dc6b091ccd623b6d461557a68072e9c2aeaadbaf14c6e2da7578e0b75cf",
+      "vendoredSha256": "00a306950542a020a639f2a9498e0e60b7f8bc88dbfc40ff8a426809f6c4c30f",
+      "adaptation": "Replace npm core imports with the bundled portable core."
     }
   ]
 }

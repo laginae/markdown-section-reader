@@ -3,6 +3,8 @@ const path = require('path');
 const os = require('os');
 const { env: systemEnvironment } = require('process');
 const { spawn } = require('child_process');
+const { localPath, windowsSpeechFiles, resolvePowerShellExecutable, speechEnvironment } = require('./local-process');
+const { BOUNDARY_SCRIPT, createWindowsWorker, killSpeechProcess, detachSpeechErrors } = require('./system-tts-worker');
 const { parseWaveBuffer } = require('./audio-export');
 
 const MAX_COMMAND_OUTPUT = 128 * 1024;
@@ -26,33 +28,11 @@ try {
     $format = [System.Speech.AudioFormat.SpeechAudioFormatInfo]::new(16000, [System.Speech.AudioFormat.AudioBitsPerSample]::Sixteen, [System.Speech.AudioFormat.AudioChannel]::Mono)
     $synth.Rate = 0
     $synth.SetOutputToWaveFile($env:NOTE_READER_SYSTEM_OUTPUT, $format)
-    Add-Type -ReferencedAssemblies ([System.Speech.Synthesis.SpeechSynthesizer].Assembly.Location) -TypeDefinition @'
-using System;
-using System.Collections.Generic;
-using System.Speech.Synthesis;
-public class NoteReaderWord {
-  public int Start { get; set; }
-  public int Length { get; set; }
-  public double Time { get; set; }
-}
-public class NoteReaderBoundaries {
-  public List<NoteReaderWord> Words = new List<NoteReaderWord>();
-  public bool Complete = true;
-  public void Speak(SpeechSynthesizer synth, string text) {
-    EventHandler<SpeakProgressEventArgs> handler = (sender, e) => {
-      if (Words.Count >= 1024) { Complete = false; return; }
-      Words.Add(new NoteReaderWord { Start = e.CharacterPosition, Length = e.CharacterCount, Time = e.AudioPosition.TotalSeconds });
-    };
-    synth.SpeakProgress += handler;
-    try { synth.Speak(text); } finally { synth.SpeakProgress -= handler; }
-  }
-}
-'@
-    $text = [System.IO.File]::ReadAllText($env:NOTE_READER_SYSTEM_INPUT, [System.Text.Encoding]::UTF8)
+    ${BOUNDARY_SCRIPT}
     $boundaries = New-Object NoteReaderBoundaries
-    $boundaries.Speak($synth, $text)
+    $length = $boundaries.SpeakFile($synth, $env:NOTE_READER_SYSTEM_INPUT)
     $synth.SetOutputToNull()
-    [Console]::Write((ConvertTo-Json -InputObject @{ sourceLength = $text.Length; complete = $boundaries.Complete; words = @($boundaries.Words.ToArray()) } -Compress -Depth 4))
+    [Console]::Write((ConvertTo-Json -InputObject @{ sourceLength = $length; complete = $boundaries.Complete; words = @($boundaries.Words.ToArray()) } -Compress -Depth 4))
   }
 } finally { $synth.Dispose() }
 `;
@@ -88,10 +68,12 @@ function buildSystemSpeechCommand(options = {}) {
   const voice = normalizeSystemVoice(options.voice);
   if (options.voice && voice !== options.voice) throw systemSpeechError('voice');
   if (platform === 'win32') {
+    if (!listing && !windowsSpeechFiles(options.inputPath, options.outputPath)) {
+      throw systemSpeechError('command');
+    }
     // Only fixed code is encoded. Paths and voice names are process-local data, never script source.
     return {
-      executable: path.win32.join(options.systemRoot || systemEnvironment.SystemRoot || 'C:\\Windows',
-        'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+      executable: resolvePowerShellExecutable(options.systemRoot),
       args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(WINDOWS_SCRIPT, 'utf16le').toString('base64')],
       env: { NOTE_READER_SYSTEM_ACTION: listing ? 'list' : 'speak', NOTE_READER_SYSTEM_VOICE: voice,
         NOTE_READER_SYSTEM_INPUT: listing ? '' : options.inputPath, NOTE_READER_SYSTEM_OUTPUT: listing ? '' : options.outputPath },
@@ -133,42 +115,52 @@ function parseSystemVoices(output, platform = os.platform()) {
 function runSystemSpeechCommand(command, options = {}) {
   return new Promise((resolve, reject) => {
     if (options.signal?.aborted) { reject(systemSpeechError('stopped')); return; }
-    let child, timer, settled = false, closed = false, bytes = 0;
+    let child, timer, settled = false, bytes = 0;
     const chunks = [];
-    const finish = (error) => {
+    const failed = () => finish(systemSpeechError('command'));
+    const closed = code => finish(code === 0 ? null : systemSpeechError('command'), true);
+    const read = (chunk, capture) => {
+      if (settled) return;
+      bytes += chunk.length;
+      if (bytes > MAX_COMMAND_OUTPUT) failed();
+      else if (capture) chunks.push(Buffer.from(chunk));
+    };
+    const stdout = chunk => read(chunk, true);
+    const stderr = chunk => read(chunk, false);
+    const finish = (error, exited = false) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       options.signal?.removeEventListener('abort', abort);
-      if (error) {
-        if (!child || closed) { reject(error); return; }
-        // Wait briefly for owned file handles to close before temporary-audio cleanup.
-        const killTimer = setTimeout(() => reject(error), 1000);
-        child.once('close', () => { clearTimeout(killTimer); reject(error); });
-        child.kill();
+      if (child) {
+        child.off('close', closed);
+        child.stdout?.off('data', stdout);
+        child.stderr?.off('data', stderr);
+        detachSpeechErrors(child, failed);
       }
-      else resolve(Buffer.concat(chunks).toString('utf8'));
+      if (!error) return resolve(Buffer.concat(chunks).toString('utf8'));
+      if (!child || exited) return reject(error);
+      const stopped = () => reject(error);
+      child.once('close', stopped);
+      killSpeechProcess(child, () => {
+        child.off('close', stopped);
+        options.onOrphan?.(child);
+        reject(error);
+      });
     };
     const abort = () => finish(systemSpeechError('stopped'));
     try {
       child = (options.spawnImpl || spawn)(command.executable, command.args, {
         windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...systemEnvironment, ...command.env },
+        env: { ...speechEnvironment(), ...command.env },
       });
       options.signal?.addEventListener('abort', abort, { once: true });
-      child.stdout.on('data', chunk => {
-        if (settled) return;
-        bytes += chunk.length;
-        if (bytes > MAX_COMMAND_OUTPUT) finish(systemSpeechError('command'));
-        else chunks.push(Buffer.from(chunk));
-      });
-      child.stderr.on('data', chunk => {
-        if (settled) return;
-        bytes += chunk.length;
-        if (bytes > MAX_COMMAND_OUTPUT) finish(systemSpeechError('command'));
-      });
-      child.on('error', () => finish(systemSpeechError('command')));
-      child.on('close', code => { closed = true; finish(code === 0 ? null : systemSpeechError('command')); });
+      child.on('error', failed);
+      child.once('close', closed);
+      child.stdout.on('error', failed);
+      child.stderr.on('error', failed);
+      child.stdout.on('data', stdout);
+      child.stderr.on('data', stderr);
       timer = setTimeout(() => finish(systemSpeechError('timeout')), options.timeoutMs || 120000);
       if (options.signal?.aborted) abort();
     } catch { finish(systemSpeechError('command')); }
@@ -183,6 +175,12 @@ async function listSystemVoices(options = {}) {
   return parseSystemVoices(output, platform);
 }
 
+function createSystemSpeechWorker(options = {}) {
+  if ((options.platform || os.platform()) !== 'win32') return null;
+  return createWindowsWorker(options, systemSpeechError, request =>
+    runSystemSpeechCommand(buildSystemSpeechCommand({ ...request, platform: 'win32' }), request));
+}
+
 async function synthesizeSystemSpeech(options = {}) {
   const platform = options.platform || os.platform();
   const voices = options.voices || await listSystemVoices(options);
@@ -190,9 +188,12 @@ async function synthesizeSystemSpeech(options = {}) {
   if (!voices.length) throw systemSpeechError('voices');
   const voice = normalizeSystemVoice(options.voice);
   if (options.voice && (voice !== options.voice || !voices.some(item => item.id === voice))) throw systemSpeechError('voice');
-  const output = await runSystemSpeechCommand(buildSystemSpeechCommand({ ...options, platform, action: 'speak', voice }), options);
+  const output = platform === 'win32' && options.worker
+    ? await options.worker.run({ inputPath: options.inputPath, outputPath: options.outputPath, voice,
+      signal: options.signal, timeoutMs: options.timeoutMs })
+    : await runSystemSpeechCommand(buildSystemSpeechCommand({ ...options, platform, action: 'speak', voice }), options);
   if (options.signal?.aborted) throw systemSpeechError('stopped');
-  let duration;
+  let duration, audioBytes;
   try {
     const buffer = await fs.promises.readFile(options.outputPath);
     const parsed = parseWaveBuffer(buffer);
@@ -200,6 +201,7 @@ async function synthesizeSystemSpeech(options = {}) {
       || parsed.sampleRate !== (platform === 'win32' ? 16000 : 24000)
       || !parsed.dataChunks.some(chunk => chunk.length > 0)) throw systemSpeechError('audio');
     duration = parsed.dataChunks.reduce((total, chunk) => total + chunk.length, 0) / parsed.byteRate;
+    if (options.reuseBytes) audioBytes = buffer;
   } catch { throw systemSpeechError('audio'); }
   let boundaries = [];
   // Boundary metadata contains offsets only, not words or note names; never log child output.
@@ -211,7 +213,8 @@ async function synthesizeSystemSpeech(options = {}) {
         && data.words.length <= 1024) boundaries = data.words.map(word => ({ start: word.Start, length: word.Length, time: word.Time }));
     } catch { /* Audio remains usable when alignment metadata is unavailable. */ }
   }
-  return { duration, boundaries };
+  if (options.signal?.aborted) throw systemSpeechError('stopped');
+  return { duration, boundaries, ...(audioBytes ? { audioBytes } : {}) };
 }
 
 function startSystemNarrator(options = {}) {
@@ -225,8 +228,9 @@ function startSystemNarrator(options = {}) {
       else { child?.unref?.(); resolve(); }
     };
     try {
-      child = (options.spawnImpl || spawn)(path.win32.join(options.systemRoot || systemEnvironment.SystemRoot || 'C:\\Windows',
-        'System32', 'Narrator.exe'), [], { shell: false, windowsHide: true, stdio: 'ignore' });
+      const root = options.systemRoot || systemEnvironment.SystemRoot;
+      child = (options.spawnImpl || spawn)(path.win32.join(localPath(root, 'win32') ? root : 'C:\\Windows',
+        'System32', 'Narrator.exe'), [], { shell: false, windowsHide: true, stdio: 'ignore', env: speechEnvironment() });
       child.once('error', () => finish(true));
       child.once('exit', code => finish(code !== 0));
       child.once('spawn', () => { timer = setTimeout(() => finish(false), options.readyDelayMs || 500); });
@@ -234,5 +238,5 @@ function startSystemNarrator(options = {}) {
   });
 }
 
-module.exports = { buildSystemSpeechCommand, getSystemVoiceKey, listSystemVoices, normalizeSystemVoice,
+module.exports = { buildSystemSpeechCommand, createSystemSpeechWorker, getSystemVoiceKey, listSystemVoices, normalizeSystemVoice,
   parseSystemVoices, runSystemSpeechCommand, synthesizeSystemSpeech, systemSpeechError, startSystemNarrator };

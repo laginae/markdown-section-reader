@@ -18,13 +18,23 @@ Object.assign(MATH_OPERATORS, {le:MATH_OPERATORS.leq,ge:MATH_OPERATORS.geq,ne:MA
 const { ACADEMIC_DEFAULTS, academicOptions, storedReadingPreferences } = require('./reading-profiles');
 const chinese = text => /[\u3400-\u9fff]/.test(text);
 function contextualMathOptions(options, before, after) {
-  if (options.mathReadingLanguage === 'skip') return options;
-  const proseTokens = value => [...String(value).matchAll(/[\u3400-\u9fff]+|[A-Za-z]{3,}/g)]
-    .map(match => match[0]).filter(word => !/^(?:min|max|epsilon|ceil|floor|formula|left|right)$/i.test(word));
   const preceding = String(before).slice(-400).replace(/\$\$[\s\S]*?\$\$|\$[^$]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g, ' ');
   const following = String(after).slice(0,400).replace(/\$\$[\s\S]*?\$\$|\$[^$]*\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]/g, ' ');
-  const token = proseTokens(preceding).at(-1) || proseTokens(following)[0];
-  return { ...options, ...(token ? { mathReadingLanguage: chinese(token) ? 'chinese' : 'english' } : {}),
+  // Prefer the current sentence over individual identifiers such as SOC or
+  // alpha. Recover paragraph context only when there is no nearby prose.
+  const boundary = /[。！？!?\n]|[.](?=\s|$)/;
+  function language(value) {
+    const han = value.match(/[\u3400-\u9fff]/g)?.length || 0;
+    const words = (value.match(/[A-Za-z]{2,}/g) || []).filter(word =>
+      !/^(?:min|max|ceil|floor|formula|left|right)$/i.test(word) && !GREEK_NAMES.has(word.toLowerCase()));
+    const weight = words.reduce((n,w) => n + (w === w.toUpperCase() ? 0.25 : 1), 0);
+    if (han) return han >= weight * 1.5 ? 'chinese' : 'english';
+    return weight >= 1 ? 'english' : undefined;
+  }
+  const local = preceding.split(boundary).at(-1).slice(-100) + ' ' + following.split(boundary,1)[0].slice(0,100);
+  const choice = language(local) || language(preceding.slice(-100) + ' ' + following.slice(0,100));
+  if (options.mathReadingLanguage === 'skip') return { ...options, noticeLanguage:choice };
+  return { ...options, ...(choice ? { mathReadingLanguage: choice } : {}),
     mathIntervalContext: intervalProse(before, after) };
 }
 function omission(kind, options, text = '') {
@@ -176,7 +186,9 @@ function shortMathOperator(value, options) {
 function mathSpeech(content, inputOptions = {}) {
   const options = academicOptions(inputOptions), zh = options.mathReadingLanguage === 'chinese', brief = options.academicMathStyle === 'concise';
   if (options.academicFunctionStyle === 'auto') options.academicFunctionStyle = zh ? 'compact' : 'of';
-  if (options.mathReadingLanguage === 'skip' || options.academicMathMode === 'skip') return omission('formula', options);
+  if (options.mathReadingLanguage === 'skip' || options.academicMathMode === 'skip') {
+    return omission('formula', { ...options, mathReadingLanguage:inputOptions.noticeLanguage || options.mathReadingLanguage });
+  }
   let value = normalizeMathPresentation(content);
   if (value === null) return omission('formula', options);
   if (brief) value = value.replace(/\\widehat\b/g, '\\hat').replace(/\\widetilde\b/g, '\\tilde');
@@ -296,14 +308,13 @@ function mathSpeech(content, inputOptions = {}) {
   return value;
 }
 function academicLatex(text, options = {}) {
-  const source = String(text), pattern = /\$\$([\s\S]*?)\$\$|\\\[([\s\S]*?)\\\]|\\\(([\s\S]*?)\\\)|\$([^$\n]+?)\$/g;
+  const source = String(text);
   let result = '', end = 0;
-  for (const match of source.matchAll(pattern)) {
-    result += source.slice(end, match.index);
-    const contextOptions = contextualMathOptions(options, source.slice(0, match.index), source.slice(match.index + match[0].length));
-    const content = match.slice(1,5).find(v => v !== undefined);
+  for (const { start, end: after, content, inline } of require('./markdown-syntax').mathRanges(source)) {
+    result += source.slice(end, start);
+    const contextOptions = contextualMathOptions(options, source.slice(Math.max(0, start - 400), start), source.slice(after, after + 400));
     const speech = mathSpeech(content, contextOptions);
-    end = match.index + match[0].length;
+    end = after;
     if (speech === 'Formula.' || speech === '公式。') {
       const ending = formulaNoticeEnding(speech, source.slice(end));
       const notice = formulaNoticeWithPause(speech, result).replace(speech, ending.notice);
@@ -312,8 +323,7 @@ function academicLatex(text, options = {}) {
     } else {
       // Punctuation around a standalone numeric aside should only pause the voice.
       // Leave link targets, expressions touching a function name, and ordinary prose alone.
-      const inline = match[3] !== undefined || match[4] !== undefined;
-      const lead = inline && source.slice(Math.max(0, match.index - 32), match.index);
+      const lead = inline && source.slice(Math.max(0, start - 32), start);
       const open = lead && /([（(])[ \t]{0,12}$/.exec(lead);
       const close = open && /^[ \t]{0,12}([）)])/.exec(source.slice(end, end + 13));
       if (speech && close && !/[\w\\$\]]/.test(lead[open.index - 1] || '') && (open[1] === '(' ? close[1] === ')' : close[1] === '）')
@@ -327,11 +337,12 @@ function academicLatex(text, options = {}) {
       } else result += ` ${speech} `;
     }
   }
-  return replacePlainStructuredMath(result + source.slice(end), (formula, context) => {
+  return replacePlainStructuredMath((result + source.slice(end)).replace(/\\\$/g, '$'), (formula, context) => {
     const contextOptions = contextualMathOptions(options, context.before, context.after);
     const speech = structuredMathSpeech(formula, contextOptions.mathReadingLanguage === 'chinese', options.academicMathMode !== 'all');
     if (speech !== null && options.academicMathMode !== 'skip' && options.mathReadingLanguage !== 'skip') return speech;
-    const notice = omission('formula', academicOptions(contextOptions));
+    const notice = omission('formula', { ...academicOptions(contextOptions),
+      mathReadingLanguage:contextOptions.noticeLanguage || contextOptions.mathReadingLanguage });
     if (!notice) return '';
     const ending = formulaNoticeEnding(notice, context.after);
     const spoken = formulaNoticeWithPause(notice, context.before).replace(notice, ending.notice);

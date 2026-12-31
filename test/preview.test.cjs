@@ -17,3 +17,20 @@ test('本地图片地址经过转义；代码与表格仍可预览', () => {
   const html = renderPreview('![图](a.png)\n\n```js\nconst x = 1;\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |', () => 'safe://image?a="b"');
   assert.ok(html.includes('src="safe://image?a=&quot;b&quot;"')); assert.match(html, /<table(?:\s|>)/); assert.ok(html.includes('<pre><code'));
 });
+test('隐藏区域不进入富文本、公式复制属性、图像回调或章节索引，保留围栏示例', () => {
+  const text = ['\uFEFF---', 'title: OMIT', '...', '# 例\u{1f600} %% OMIT %% 题',
+    '<!--', '## OMIT', '![OMIT](omit.png)', '-->', '%%', '![OMIT](omit.png)', '%% 正文',
+    '', '$$', 'x %% OMIT %% + y <!-- OMIT -->', '$$', '', '~~~js', 'const shown = 1;', '~~~', '',
+    '## 结尾', '段落 $a%%b$。', '<!-- 未闭合 OMIT'].join('\r\n');
+  const html = renderPreview(text, () => assert.fail('隐藏图片不应交给回调'));
+  assert.doesNotMatch(html, /OMIT|omit\.png|未闭合/);
+  assert.match(html, /正文/);
+  assert.match(html, /const shown = 1/);
+  assert.match(html, /data-copy-text="\$\$\r\nx +\+ y +\r\n\$\$"/);
+  assert.match(html, /data-copy-text="\$a%%b\$"/);
+  const parsed = parseMarkdown(text);
+  assert.deepEqual(parsed.headings.map(h => h.title), ['例\u{1f600} 题', '结尾']);
+  assert.equal(parsed.headings.at(-1).from, text.indexOf('## 结尾'));
+  for (const b of parsed.blocks) assert.ok(html.includes('data-read-block="' + b.from + ':' + b.to + '"'));
+  assert.doesNotMatch(JSON.stringify(parsed), /shown|OMIT/);
+});

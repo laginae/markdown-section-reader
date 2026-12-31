@@ -110,7 +110,7 @@ function createWaveHeader(formatChunkValue, dataBytes) {
   const formatChunk = Buffer.from(formatChunkValue);
   const formatPadding = formatChunk.length % 2;
   const headerLength = 12 + 8 + formatChunk.length + formatPadding + 8;
-  const riffSize = headerLength + dataBytes - 8;
+  const riffSize = headerLength + dataBytes + (dataBytes % 2) - 8;
   if (!Number.isSafeInteger(dataBytes) || dataBytes < 0 || riffSize > 0xffffffff) {
     throw new Error('The exported WAV file is too large for the WAV format.');
   }
@@ -128,10 +128,18 @@ function createWaveHeader(formatChunkValue, dataBytes) {
   return header;
 }
 
-async function writeBufferAt(fileHandle, buffer, position) {
+function checkMerge(options) {
+  if (options.signal?.aborted || options.cancelled?.()) {
+    throw new Error('Audio export cancelled.');
+  }
+}
+
+async function writeBufferAt(fileHandle, buffer, position, options) {
   let offset = 0;
   while (offset < buffer.length) {
-    const result = await fileHandle.write(buffer, offset, buffer.length - offset, position + offset);
+    checkMerge(options);
+    const size = Math.min(1024 * 1024, buffer.length - offset);
+    const result = await fileHandle.write(buffer, offset, size, position + offset);
     if (!result || !result.bytesWritten) {
       throw new Error('Unable to write the exported audio file.');
     }
@@ -141,7 +149,7 @@ async function writeBufferAt(fileHandle, buffer, position) {
 }
 
 function trimWaveBoundary(parsed, index, count) {
-  const data = Buffer.concat(parsed.dataChunks);
+  const data = parsed.dataChunks.length === 1 ? parsed.dataChunks[0] : Buffer.concat(parsed.dataChunks);
   // Only inspect near-digital silence in standard 16-bit PCM, across all channels.
   if (parsed.audioFormat !== 1 || parsed.bitsPerSample !== 16
     || parsed.blockAlign !== parsed.channels * 2 || count < 2) return data;
@@ -153,10 +161,11 @@ function trimWaveBoundary(parsed, index, count) {
     return true;
   };
   let first = 0;
-  while (first < frames && silent(first)) first += 1;
+  if (index > 0) while (first < frames && silent(first)) first += 1;
   if (first === frames) return data;
   let last = frames;
-  while (last > first && silent(last - 1)) last -= 1;
+  if (index < count - 1) while (last > first && silent(last - 1)) last -= 1;
+  if (!last) return data;
   const threshold = Math.ceil(parsed.sampleRate * 0.6);
   const keep = Math.ceil(parsed.sampleRate * 0.15);
   const start = index > 0 && first > threshold ? first - keep : 0;
@@ -176,51 +185,53 @@ async function mergeWaveFiles(inputPaths, outputPath, options = {}) {
   let formatChunk = null;
   let totalDataBytes = 0;
 
-  for (const [index, inputPath] of paths.entries()) {
-    const parsed = parseWaveBuffer(await fs.promises.readFile(inputPath));
-    const signature = getWaveFormatSignature(parsed);
-    if (expectedSignature && signature !== expectedSignature) {
-      throw new Error('The generated WAV segments use different audio formats and cannot be merged safely.');
-    }
-    expectedSignature = signature;
-    formatChunk = parsed.formatChunk;
-    totalDataBytes += trimWaveBoundary(parsed, index, paths.length).length;
-    if (totalDataBytes > maxBytes) {
-      throw new Error(`The exported audio exceeds the ${Math.floor(maxBytes / (1024 * 1024))} MB safety limit.`);
-    }
-  }
-
-  const header = createWaveHeader(formatChunk, totalDataBytes);
-  if (header.length + totalDataBytes > maxBytes) {
-    throw new Error(`The exported audio exceeds the ${Math.floor(maxBytes / (1024 * 1024))} MB safety limit.`);
-  }
-  let handle = null;
-  try {
-    await fs.promises.mkdir(path.dirname(outputPath), { recursive: true });
-    handle = await fs.promises.open(outputPath, 'w', 0o600);
-    let outputOffset = await writeBufferAt(handle, header, 0);
+  return withMergeOutput(outputPath, options, async (handle) => {
+    let outputOffset = 0;
     for (const [index, inputPath] of paths.entries()) {
-      const parsed = parseWaveBuffer(await fs.promises.readFile(inputPath));
-      outputOffset = await writeBufferAt(handle, trimWaveBoundary(parsed, index, paths.length), outputOffset);
+      checkMerge(options);
+      const input = await fs.promises.readFile(inputPath);
+      checkMerge(options);
+      const parsed = parseWaveBuffer(input);
+      const signature = getWaveFormatSignature(parsed);
+      if (expectedSignature && signature !== expectedSignature) {
+        throw new Error('The generated WAV segments use different audio formats and cannot be merged safely.');
+      }
+      if (!formatChunk) {
+        expectedSignature = signature;
+        formatChunk = parsed.formatChunk;
+        // Reserve the header; only the final trimmed data length is needed to fill it.
+        outputOffset = createWaveHeader(formatChunk, 0).length;
+      }
+      const data = trimWaveBoundary(parsed, index, paths.length);
+      totalDataBytes += data.length;
+      if (outputOffset + data.length + (totalDataBytes % 2) > maxBytes) {
+        throw new Error(`The exported audio exceeds the ${Math.floor(maxBytes / (1024 * 1024))} MB safety limit.`);
+      }
+      outputOffset = await writeBufferAt(handle, data, outputOffset, options);
     }
+    if (totalDataBytes % 2) {
+      outputOffset = await writeBufferAt(handle, Buffer.alloc(1), outputOffset, options);
+    }
+    await writeBufferAt(handle, createWaveHeader(formatChunk, totalDataBytes), 0, options);
+    return { bytes: outputOffset, extension: 'wav', segments: paths.length };
+  });
+}
+
+async function withMergeOutput(outputPath, options, write) {
+  checkMerge(options);
+  await fs.promises.mkdir(path.dirname(outputPath), { recursive: true });
+  checkMerge(options);
+  const handle = await fs.promises.open(outputPath, 'w', 0o600);
+  try {
+    const result = await write(handle);
+    await handle.close();
+    checkMerge(options);
+    return result;
   } catch (error) {
-    if (handle) {
-      await handle.close().catch(() => {});
-      handle = null;
-    }
+    await handle.close().catch(() => {});
     await fs.promises.unlink(outputPath).catch(() => {});
     throw error;
-  } finally {
-    if (handle) {
-      await handle.close().catch(() => {});
-    }
   }
-
-  return {
-    bytes: header.length + totalDataBytes,
-    extension: 'wav',
-    segments: paths.length,
-  };
 }
 
 const MPEG1_LAYER3_BITRATES = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
@@ -276,17 +287,20 @@ function readSynchsafeInteger(buffer, offset) {
   return (bytes[0] << 21) | (bytes[1] << 14) | (bytes[2] << 7) | bytes[3];
 }
 
-function skipLeadingId3Tags(buffer) {
-  let offset = 0;
-  while (offset + 10 <= buffer.length && buffer.toString('ascii', offset, offset + 3) === 'ID3') {
+function skipId3Tags(buffer, offset) {
+  while (offset + 10 <= buffer.length && buffer.toString('latin1', offset, offset + 3) === 'ID3') {
     const tagSize = readSynchsafeInteger(buffer, offset + 6);
-    if (tagSize < 0) {
+    if (tagSize < 0 || buffer[offset + 3] < 2 || buffer[offset + 3] > 4) {
       throw new Error('The online speech engine returned an invalid MP3 metadata tag.');
     }
-    const hasFooter = Boolean(buffer[offset + 5] & 0x10);
+    const hasFooter = buffer[offset + 3] === 4 && Boolean(buffer[offset + 5] & 0x10);
     const nextOffset = offset + 10 + tagSize + (hasFooter ? 10 : 0);
     if (nextOffset > buffer.length) {
       throw new Error('The online speech engine returned a truncated MP3 metadata tag.');
+    }
+    if (hasFooter && (buffer.toString('latin1', nextOffset - 10, nextOffset - 7) !== '3DI'
+      || !buffer.subarray(offset + 3, offset + 10).equals(buffer.subarray(nextOffset - 7, nextOffset)))) {
+      throw new Error('The online speech engine returned an invalid MP3 metadata footer.');
     }
     offset = nextOffset;
   }
@@ -299,34 +313,48 @@ function isMp3MetadataFrame(frame) {
 }
 
 function isIgnorableMp3Tail(buffer, offset) {
-  if (offset >= buffer.length) {
-    return true;
-  }
-  if (buffer.length - offset === 128 && buffer.toString('ascii', offset, offset + 3) === 'TAG') {
-    return true;
-  }
-  for (let index = offset; index < buffer.length; index += 1) {
-    if (buffer[index] !== 0) {
-      return false;
+  // APEv2 sizes include the footer and exclude the optional 32-byte header.
+  let end = buffer.length;
+  if (end - offset >= 128 && buffer.toString('latin1', end - 128, end - 125) === 'TAG') end -= 128;
+  if (end - offset >= 32 && buffer.toString('latin1', end - 32, end - 24) === 'APETAGEX') {
+    const version = buffer.readUInt32LE(end - 24);
+    const size = buffer.readUInt32LE(end - 20);
+    const flags = buffer.readUInt32LE(end - 12);
+    if (![1000, 2000].includes(version) || size < 32 || size > end - offset || (flags & 0x60000000)) return false;
+    end -= size;
+    if (flags & 0x80000000) {
+      end -= 32;
+      if (end < offset || buffer.toString('latin1', end, end + 8) !== 'APETAGEX'
+        || buffer.readUInt32LE(end + 12) !== size) return false;
     }
+  }
+  while (offset < end) {
+    if (!buffer[offset]) { offset += 1; continue; }
+    if (end - offset >= 128 && buffer.toString('latin1', offset, offset + 3) === 'TAG') {
+      offset += 128;
+      continue;
+    }
+    const next = skipId3Tags(buffer, offset);
+    if (next === offset || next > end) return false;
+    offset = next;
   }
   return true;
 }
 
-function extractMp3Frames(value) {
+function scanMp3Frames(value, collectFrames) {
   const buffer = Buffer.isBuffer(value) ? value : Buffer.from(value || []);
-  let offset = skipLeadingId3Tags(buffer);
+  let offset = skipId3Tags(buffer, 0);
   let skippedBeforeFirstFrame = 0;
   const frames = [];
+  let firstFrame;
+  let count = 0;
+  let start = 0;
   let format = null;
 
-  while (offset + 4 <= buffer.length) {
-    if (buffer.length - offset === 128 && buffer.toString('ascii', offset, offset + 3) === 'TAG') {
-      break;
-    }
+  while (offset < buffer.length) {
     const header = parseMp3FrameHeader(buffer, offset);
     if (!header) {
-      if (frames.length) {
+      if (count) {
         if (isIgnorableMp3Tail(buffer, offset)) {
           break;
         }
@@ -340,37 +368,35 @@ function extractMp3Frames(value) {
       continue;
     }
 
-    const frame = buffer.subarray(offset, offset + header.frameLength);
-    if (format && [
-      header.versionBits,
-      header.layerBits,
-      header.sampleRate,
-      header.channels,
-    ].join(':') !== [
-      format.versionBits,
-      format.layerBits,
-      format.sampleRate,
-      format.channels,
-    ].join(':')) {
+    if (format && (header.versionBits !== format.versionBits || header.layerBits !== format.layerBits
+      || header.sampleRate !== format.sampleRate || header.channels !== format.channels)) {
       throw new Error('The online speech engine returned inconsistent MP3 audio frames.');
     }
-    frames.push(frame);
-    format = format || header;
+    if (!count) {
+      format = header;
+      start = offset;
+      firstFrame = buffer.subarray(offset, offset + header.frameLength);
+    }
+    if (collectFrames) frames.push(buffer.subarray(offset, offset + header.frameLength));
+    count += 1;
     offset += header.frameLength;
   }
 
-  if (frames.length > 1 && isMp3MetadataFrame(frames[0])) {
-    frames.shift();
+  if (count > 1 && isMp3MetadataFrame(firstFrame)) {
+    start += firstFrame.length;
+    count -= 1;
+    if (collectFrames) frames.shift();
   }
-  if (!frames.length || !format) {
+  if (!count || !format) {
     throw new Error('The online speech engine returned an MP3 file without readable audio frames.');
   }
 
-  return {
-    bytes: frames.reduce((total, frame) => total + frame.length, 0),
-    format,
-    frames,
-  };
+  return { data: buffer.subarray(start, offset), count, format, frames };
+}
+
+function extractMp3Frames(value) {
+  const { data, format, frames } = scanMp3Frames(value, true);
+  return { bytes: data.length, format, frames };
 }
 
 function getMp3FormatSignature(parsed) {
@@ -393,47 +419,25 @@ async function mergeMp3Files(inputPaths, outputPath, options = {}) {
   let expectedSignature = '';
   let totalBytes = 0;
   let totalFrames = 0;
-  let handle = null;
-
-  try {
-    await fs.promises.mkdir(path.dirname(outputPath), { recursive: true });
-    handle = await fs.promises.open(outputPath, 'w', 0o600);
-    let outputOffset = 0;
+  return withMergeOutput(outputPath, options, async (handle) => {
     for (const inputPath of paths) {
-      const parsed = extractMp3Frames(await fs.promises.readFile(inputPath));
+      checkMerge(options);
+      const input = await fs.promises.readFile(inputPath);
+      checkMerge(options);
+      const parsed = scanMp3Frames(input, false);
       const signature = getMp3FormatSignature(parsed);
       if (expectedSignature && signature !== expectedSignature) {
         throw new Error('The generated MP3 segments use different sample formats and cannot be merged safely.');
       }
       expectedSignature = signature;
-      totalBytes += parsed.bytes;
-      if (totalBytes > maxBytes) {
+      if (totalBytes + parsed.data.length > maxBytes) {
         throw new Error(`The exported audio exceeds the ${Math.floor(maxBytes / (1024 * 1024))} MB safety limit.`);
       }
-      for (const frame of parsed.frames) {
-        outputOffset = await writeBufferAt(handle, frame, outputOffset);
-        totalFrames += 1;
-      }
+      totalBytes = await writeBufferAt(handle, parsed.data, totalBytes, options);
+      totalFrames += parsed.count;
     }
-  } catch (error) {
-    if (handle) {
-      await handle.close().catch(() => {});
-      handle = null;
-    }
-    await fs.promises.unlink(outputPath).catch(() => {});
-    throw error;
-  } finally {
-    if (handle) {
-      await handle.close().catch(() => {});
-    }
-  }
-
-  return {
-    bytes: totalBytes,
-    extension: 'mp3',
-    frames: totalFrames,
-    segments: paths.length,
-  };
+    return { bytes: totalBytes, extension: 'mp3', frames: totalFrames, segments: paths.length };
+  });
 }
 
 async function mergeAudioFiles(inputPaths, outputPath, extension, options = {}) {

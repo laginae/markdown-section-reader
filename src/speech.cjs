@@ -3,12 +3,45 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
-const { listSystemVoices, synthesizeSystemSpeech } = require('../vendor/cozy/system-tts');
+const { createSystemSpeechWorker, listSystemVoices, synthesizeSystemSpeech } = require('../vendor/cozy/system-tts');
 const { MIMO_ENDPOINT, buildMimoRequestBody, decodeMimoAudio } = require('../vendor/cozy/mimo-tts');
 const { parseWaveBuffer } = require('../vendor/cozy/audio-export');
 
-async function synthesize(text, settings, signal, key) {
-  if (signal.aborted) throw new Error('已停止');
+function checkStopped(signal) {
+  if (signal.aborted) throw Object.assign(new Error('已停止'), { name: 'AbortError' });
+}
+
+// 每次激活独享一个按需创建的 worker。空闲退出、故障后单次调用由桌面端实现负责。
+function createSpeechService() {
+  let worker, closing;
+  const lifetime = new AbortController();
+  const pending = new Set();
+  return {
+    synthesize: async (text, settings, requestSignal, key) => {
+      const signal = AbortSignal.any([requestSignal, lifetime.signal]);
+      checkStopped(signal);
+      if (settings.engine === 'mimo') return synthesize(text, settings, signal, key);
+      if (process.platform === 'win32' && worker === undefined) {
+        try { worker = createSystemSpeechWorker?.() || null; }
+        catch { worker = null; }
+      }
+      const job = synthesize(text, settings, signal, key, worker);
+      pending.add(job);
+      try { return await job; } finally { pending.delete(job); }
+    },
+    dispose() {
+      if (!closing) {
+        lifetime.abort();
+        closing = Promise.allSettled([worker?.dispose(), ...pending]).then(() => undefined);
+        worker = null;
+      }
+      return closing;
+    }
+  };
+}
+
+async function synthesize(text, settings, signal, key, worker) {
+  checkStopped(signal);
   if (settings.engine === 'mimo') {
     if (!key) throw new Error('请先设置或从 Obsidian 导入 MiMo 密钥。');
     let response;
@@ -18,14 +51,27 @@ async function synthesize(text, settings, signal, key) {
         headers: { 'api-key': key, 'Content-Type': 'application/json', Accept: 'application/json' },
         body: buildMimoRequestBody(text, { mimoVoice: settings.mimoVoice, speed: 1 })
       });
-    } catch { throw new Error(signal.aborted ? '已停止' : 'MiMo 连接失败或超时，请检查网络。'); }
-    if (!response.ok) { await response.body?.cancel(); throw Object.assign(new Error(`MiMo 请求失败（HTTP ${response.status}），请检查密钥、余额或请求频率。`), { status: response.status }); }
-    const chunks = []; let total = 0;
-    for await (const chunk of response.body) {
-      total += chunk.length;
-      if (total > 24 * 1024 * 1024) throw new Error('MiMo 音频响应过大。');
-      chunks.push(chunk);
+    } catch { checkStopped(signal); throw new Error('MiMo 连接失败或超时，请检查网络。'); }
+    if (signal.aborted || !response.ok) {
+      try { await response.body?.cancel(); } catch { /* 流可能已由请求取消。 */ }
+      checkStopped(signal);
+      throw Object.assign(new Error(`MiMo 请求失败（HTTP ${response.status}），请检查密钥、余额或请求频率。`), { status: response.status });
     }
+    const chunks = []; let total = 0;
+    const maxBytes = 24 * 1024 * 1024;
+    try {
+      for await (const chunk of response.body) {
+        if (signal.aborted) break;
+        total += chunk.length;
+        if (total > maxBytes) break;
+        chunks.push(chunk);
+      }
+    } catch {
+      checkStopped(signal);
+      throw new Error('MiMo 音频接收失败或超时。');
+    }
+    checkStopped(signal);
+    if (total > maxBytes) throw new Error('MiMo 音频响应过大。');
     const audio = decodeMimoAudio(Buffer.concat(chunks));
     const parsed = parseWaveBuffer(audio);
     return { audio, duration: parsed.dataBytes / parsed.byteRate };
@@ -33,9 +79,15 @@ async function synthesize(text, settings, signal, key) {
   const folder = await fs.mkdtemp(path.join(os.tmpdir(), 'markdown-reader-'));
   try {
     const inputPath = path.join(folder, 'text.txt'), outputPath = path.join(folder, 'speech.wav');
-    await fs.writeFile(inputPath, text, 'utf8');
-    const result = await synthesizeSystemSpeech({ inputPath, outputPath, voice: settings.systemVoice, voices: settings.voices, signal });
-    return { audio: await fs.readFile(outputPath), duration: result.duration, boundaries: result.boundaries };
+    checkStopped(signal);
+    await fs.writeFile(inputPath, text, { encoding: 'utf8', signal });
+    checkStopped(signal);
+    const result = await synthesizeSystemSpeech({ inputPath, outputPath, voice: settings.systemVoice,
+      voices: settings.voices, signal, worker, reuseBytes: true });
+    checkStopped(signal);
+    const audio = result.audioBytes ?? await fs.readFile(outputPath, { signal });
+    checkStopped(signal);
+    return { audio, duration: result.duration, boundaries: result.boundaries };
   } finally { await fs.rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }).catch(() => {}); }
 }
 
@@ -75,4 +127,4 @@ async function readObsidianSpeechPreferences(vault = '') {
     return data;
   } catch { throw new Error('没有找到可导入的 CozyCat 系统语音或 MiMo 配置。'); }
 }
-module.exports = { synthesize, listSystemVoices, importObsidianSecret, readObsidianSpeechPreferences };
+module.exports = { createSpeechService, synthesize, listSystemVoices, importObsidianSecret, readObsidianSpeechPreferences };

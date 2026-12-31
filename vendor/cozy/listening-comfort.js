@@ -1,5 +1,7 @@
 'use strict';
 
+const { supportsPlaybackVolume } = require('./playback-level');
+
 const pauseTimes = new WeakMap();
 function markPaused(audio, now = Date.now()) {
   if (audio && !pauseTimes.has(audio)) pauseTimes.set(audio, { at:now, time:audio.currentTime });
@@ -17,9 +19,25 @@ function resumeWithContext(audio, seconds, now = Date.now()) {
 function normalizeComfort(settings) {
   settings.resumeRewindSeconds = [1,2].includes(settings.resumeRewindSeconds) ? settings.resumeRewindSeconds : 0;
   settings.naturalPauses = settings.naturalPauses === true;
+  settings.volumeLeveling = settings.volumeLeveling === true;
 }
 function addComfortSettings(parent, plugin, Setting) {
   const zh = plugin.settings.settingsLanguage === 'chinese';
+  const writable = supportsPlaybackVolume();
+  const deviceVolume = zh
+    ? '请用设备按键调节音量。此设备不支持播放器调音量、音量均衡和定时渐弱。睡眠定时仍会按时停止，已保存的偏好不变。'
+    : 'Use the device volume controls. Player volume, leveling and sleep timer fade-out are unavailable here. The timer still stops playback. Saved preferences are unchanged.';
+  new Setting(parent).setName(zh ? '音量均衡' : 'Volume leveling')
+    .setDesc(!writable ? deviceVolume : zh ? '从下一段起，在本机降低偏响片段的音量。不放大轻声，不改音量设置或导出文件。不支持时原样播放。'
+      : 'From the next audio part, soften loud passages locally without boosting quiet speech. Volume settings and exports stay unchanged. Unsupported audio plays normally.')
+    .addToggle(t => {
+      t.setValue(plugin.settings.volumeLeveling === true);
+      if (!writable) { t.setDisabled?.(true); return; }
+      t.onChange(async value => {
+        plugin.settings.volumeLeveling = value === true;
+        await plugin.saveSettings();
+      });
+    });
   new Setting(parent).setName(zh ? '长暂停后回听' : 'Rewind after a long pause')
     .setDesc(zh ? '暂停至少 30 秒后继续，回退同一份可定位音频中的几秒。手动跳转后不回退。'
       : 'On resume after 30 seconds, rewind within the same seekable audio part. Skipped after manual seeking.')

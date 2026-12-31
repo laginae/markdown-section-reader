@@ -31,6 +31,13 @@ test('不存在的源码块、空选区和失效行号被拒绝', () => {
   assert.equal(resolveReference(sourceBlocks, [sourceBlocks[0].id, 'invalid']), undefined);
   assert.throws(() => nativeCodeSelection(documentOf('文本'), { startLine: 1, endLine: 2 }));
 });
+test('原生行引用不重新带出同一行或跨块选区中间的隐藏内容', () => {
+  const text = '前文\r\n\r\n%% OMIT\r\nOMIT %% 后文\r\n\r\n尾段 <!-- OMIT -->';
+  const doc = documentOf(text);
+  assert.equal(nativeCodeSelection(doc, { startLine: 1, endLine: 1 }).rawText, '前文');
+  for (const [startLine, endLine] of [[1, 4], [4, 4], [6, 6]])
+    assert.throws(() => nativeCodeSelection(doc, { startLine, endLine }), /隐藏内容/);
+});
 test('通用引用复制实际片段、相对路径和行范围，正文换行和引号保持可读', () => {
   const ref = { startLine: 7, endLine: 8 };
   assert.equal(clipboardReference('docs/公式图表验证.md', ref, '加粗文字\r\n第二行有 "链接文字"'),

@@ -11,8 +11,9 @@ const joined = result => result.queue.map(part => part.text).join('').replace(/\
 
 test('vendored reading modules match the pinned source manifest without machine-specific paths', () => {
   const manifest = require('../vendor/cozy-reading-provenance.json');
-  assert.match(manifest.sourceCommit, /^[a-f0-9]{40}$/); assert.equal(manifest.modules.length, 16);
-  for (const name of ['adaptive-audio.js','listening-comfort.js','cat-button.js']) assert.ok(manifest.modules.some(row=>row.file===name));
+  assert.match(manifest.sourceCommit, /^[a-f0-9]{40}$/);
+  assert.deepEqual(manifest.modules.map(entry => entry.file).sort(), fs.readdirSync(path.join(__dirname, '../vendor/cozy')).sort());
+  for (const name of ['adaptive-audio.js','listening-comfort.js','cat-button.js','system-tts-worker.js','markdown-syntax.js']) assert.ok(manifest.modules.some(row=>row.file===name));
   assert.equal(manifest.sourceRepository, 'https://github.com/laginae/note-reader-cosyvoice');
   for (const entry of manifest.modules) {
     assert.match(entry.file, /^[a-z-]+\.js$/);

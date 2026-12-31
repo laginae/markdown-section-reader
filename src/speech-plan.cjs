@@ -111,17 +111,17 @@ function academicPreview(input) {
     return [label, plan.queue.map(part=>part.text).join(' ') || '（略过）'];
   });
 }
-// A selected range is parsed in isolation: a table or heading cannot pull
-// neighbouring text into a paid request. Restore source offsets afterwards.
+// 在全文遮罩后只解析选中的内容，不能把表格、标题或相邻文字带入朗读。
 function planSelection(document,editor,settings) {
   const range=editor?.selection;
   if (editor?.document!==document || !range?.start || !range.end || range.isEmpty || editor.selections?.length>1)
     throw new Error('请在当前 Markdown 编辑器里选择一段连续文字。');
   const from=document.offsetAt(range.start), to=document.offsetAt(range.end);
   const source=document.getText();
-  if (!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<=from||to>source.length)
+  const splitsPair = at => /[\uD800-\uDBFF]/.test(source[at - 1]) && /[\uDC00-\uDFFF]/.test(source[at]);
+  if (!Number.isSafeInteger(from)||!Number.isSafeInteger(to)||from<0||to<=from||to>source.length||splitsPair(from)||splitsPair(to))
     throw new Error('选区已变化，请重新选择。');
-  const parsed=require('./markdown.cjs').parseMarkdown(source.slice(from,to));
+  const parsed=require('./markdown.cjs').parseMarkdown(source,{from,to});
   const plan=makeReadingPlan(parsed,{from:0,to:parsed.length},'section',settings);
   for (const item of plan.queue) {
     item.from+=from;item.to+=from;
